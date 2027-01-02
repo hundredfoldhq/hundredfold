@@ -13,7 +13,7 @@ let panel: HTMLElement | null = null
 
 const overlay = {
   async open(mode: 'page' | 'canvas') {
-    const [{ mountNoteEditor }, { seedNote }] = await Promise.all([loadNoteEditor(), import('@/lib/notes-editor/seed')])
+    const [{ mountNoteEditor }, { seedNote }] = await Promise.all([loadNoteEditor(mode), import('@/lib/notes-editor/seed')])
     const doc = new Y.Doc()
     await seedNote(doc, fillSample)
     panel = document.createElement('div')

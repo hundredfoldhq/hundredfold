@@ -4,6 +4,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncE
 import { createPortal } from "react-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "react-router-dom"
+import { FileText, Shapes } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import { TabHostContext } from "@/components/shell/tabs/tab-state"
 import { ApiError } from "@/lib/api"
@@ -11,17 +12,19 @@ import { loadNoteEditor, type NoteEditor } from "@/lib/notes-editor"
 import { markInput } from "@/lib/notes-live/input-marks"
 import { raiseNotice } from "@/lib/notices"
 import { noteHref } from "../note-address"
-import { useIsDark, useNotesShell } from "../note-shell"
+import { isPhone, useIsDark, useNotesShell } from "../note-shell"
 import { NoteUnavailable } from "../note-unavailable"
 import { HUMAN_NOTES_KEY } from "../people"
 import { NoteUndoRedo } from "../undo-redo"
 import { AgentChanges } from "./agent-changes"
 import { useFirstNoteWarning } from "../first-note"
+import { CanvasBar } from "./canvas-bar"
 import { useAppDrop } from "./apps/use-app-drop"
 import { useNoteApps } from "./apps/use-note-apps"
 import { copyNote, openNote, restoreNote, type OpenedNote } from "./api"
 import { EditorHost } from "./editor-host"
 import { NoteMessages, savingLine } from "./messages"
+import { CanvasRow } from "./canvas-row"
 import { NoteMore } from "./more"
 import { NoteOffers } from "./offers"
 import { useInternetPictures } from "./pictures"
@@ -179,17 +182,28 @@ interface BarProps {
   editor: NoteEditor | null
   /** What is said of saving, or of the editor still being got ready. */
   status: string
+  canvas: boolean
+  onCanvas(): void
+  /** Said here on the canvas, where the page's own is not drawn. */
+  title: string
 }
 
-function Bar({ data, link, editor, status }: BarProps) {
+function Bar({ data, link, editor, status, canvas, onCanvas, title }: BarProps) {
   return (
     <div className="flex min-h-11 items-center gap-2 px-3">
-      <nav aria-label="Where this note is" className="min-w-0 flex-1 truncate text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{where(data)}</nav>
+      <nav aria-label="Where this note is" className="min-w-0 flex-1 truncate text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+        {where(data)}
+        {canvas && <span data-note-canvas-title className="text-[var(--text-primary)]">{where(data) ? " / " : ""}{title}</span>}
+      </nav>
       <span data-note-saving role="status" className="shrink-0 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{status}</span>
       <NotePeople people={link.people} you={link.you} />
-      <NoteUndoRedo editor={editor} />
-      {/* Share goes before this once it has its dialog, and the canvas button before Share once there is a canvas. */}
-      {data && <NoteMore note={data.note} stopped={data.stopped ?? []} />}
+      {/* The canvas has its own, in its bar, and on a phone nothing to undo. */}
+      <NoteUndoRedo editor={canvas ? null : editor} />
+      {/* Share goes after this once it has its dialog. */}
+      <Button variant="ghost" size="icon-lg" aria-label={canvas ? "Show as page" : "Show as canvas"} aria-pressed={canvas} className="shrink-0 text-[var(--text-tertiary)]" onClick={onCanvas}>
+        {canvas ? <FileText size={18} aria-hidden /> : <Shapes size={18} aria-hidden />}
+      </Button>
+      {data && <NoteMore data={data} canvas={canvas} onCanvas={onCanvas} />}
     </div>
   )
 }
@@ -246,6 +260,8 @@ interface BodyProps {
   state: ReturnType<typeof useEditor>
   waiting: Waiting
   onKeep(): void
+  canvas: boolean
+  onCanvas(): void
 }
 
 function useTitleField({ view, data, state, onKeep }: BodyProps) {
@@ -272,11 +288,16 @@ function useTitleField({ view, data, state, onKeep }: BodyProps) {
 
 /** Where the editor shows the title, above the page and scrolled with it. */
 function useHeader(): HTMLElement {
+  return usePart(`${NOTE_COLUMN} pb-2 pt-4`)
+}
+
+/** An element the editor puts in its page, for the screen to draw into. */
+function usePart(className: string): HTMLElement {
   return useMemo(() => {
     const element = document.createElement("div")
-    element.className = `${NOTE_COLUMN} pb-2 pt-4`
+    element.className = className
     return element
-  }, [])
+  }, [className])
 }
 
 /** The first drawing: what the reader has until the editor has drawn the note itself. */
@@ -315,22 +336,58 @@ function useKeeping(onKeep: () => void): Ref<HTMLDivElement> {
   return holder
 }
 
+interface AroundProps {
+  field: ReactNode
+  header: HTMLElement
+  footer: HTMLElement
+  drawn: boolean
+  doc: SessionView["doc"]
+  onCanvas(): void
+}
+
+/** What the screen draws inside the editor's page: the title above it, and what it ends with. */
+function Around({ field, header, footer, drawn, doc, onCanvas }: AroundProps) {
+  return (
+    <>
+      {createPortal(field, header)}
+      {drawn && createPortal(<CanvasRow doc={doc} onOpen={onCanvas} />, footer)}
+    </>
+  )
+}
+
 /** What agents changed, marked once the editor has drawn the note. */
-function Agents({ session, view, data, state }: BodyProps) {
+function Agents({ session, view, data, state, canvas }: BodyProps) {
   const stopped = (data?.stopped ?? []).map((one) => one.employee)
-  return <AgentChanges id={session.noteId} doc={view.doc} account={view.link.you} ready={state.drawn} canEdit={view.link.edit === true} stopped={stopped} />
+  return <AgentChanges id={session.noteId} doc={view.doc} account={view.link.you} ready={state.drawn} canEdit={view.link.edit === true} stopped={stopped} onCanvas={canvas} canvas={canvas ? state.editor?.canvas : undefined} />
+}
+
+/** The canvas's bar, once there is a canvas to work. */
+function Tools({ view, state, canvas }: BodyProps) {
+  const editor = canvas && state.drawn ? state.editor : null
+  return editor?.canvas ? <CanvasBar editor={{ ...editor, canvas: editor.canvas }} readOnly={readOnlyIn(view)} viewOnly={isPhone()} /> : null
+}
+
+/** The apps the note can draw, those it has drawn, and what takes one dragged over it. */
+function useApps(editor: NoteEditor | null, ...note: Parameters<typeof useNoteApps>) {
+  const { apps, drawn } = useNoteApps(...note)
+  return { apps, drawnApps: drawn, drop: useAppDrop(editor, apps) }
+}
+
+function backToPage(show: () => void): void {
+  show()
+  raiseNotice({ key: "note-canvas", level: "error", title: "The canvas could not be loaded. Reload to try again." })
 }
 
 function Body(props: BodyProps) {
-  const { session, view, data, state, waiting, onKeep } = props
+  const { session, view, data, state, waiting, onKeep, canvas } = props
   const { live, drawn } = state
   const dark = useIsDark()
   const pictures = useInternetPictures()
   const words = useRef<HTMLDivElement>(null)
   const holder = useKeeping(onKeep)
   const header = useHeader()
-  const { apps, drawn: drawnApps } = useNoteApps(session.noteId, data?.appStarts)
-  const drop = useAppDrop(state.write, apps)
+  const footer = usePart(`${NOTE_COLUMN} pb-10`)
+  const { apps, drawnApps, drop } = useApps(state.write, session.noteId, data?.appStarts)
   const { title, field } = useTitleField(props)
   return (
     // Holds the focus while an editor is replaced, so that what is typed then is not taken for the app's shortcuts.
@@ -340,10 +397,13 @@ function Body(props: BodyProps) {
         <EditorHost
           key={view.doc.clientID}
           doc={view.doc}
+          mode={canvas ? "canvas" : "page"}
           readOnly={readOnlyIn(view)}
+          canvasViewOnly={isPhone()}
           dark={dark}
           files={session.files}
           header={header}
+          footer={footer}
           apps={apps}
           onUnplaced={session.unplaced}
           onEditor={(editor) => { state.setEditor(editor); if (!editor) state.setStanding(null) }}
@@ -351,9 +411,10 @@ function Body(props: BodyProps) {
           scrolledTo={() => words.current?.scrollTop ?? 0}
           onDrawn={(editor) => { state.setDrawnDoc(view.doc); state.setStanding(editor) }}
           onFailed={() => state.setFailed(true)}
+          onCanvasFailed={() => backToPage(props.onCanvas)}
         />
       )}
-      {live && createPortal(field, header)}
+      {live && !canvas && <Around field={field} header={header} footer={footer} drawn={drawn} doc={view.doc} onCanvas={props.onCanvas} />}
       {drawnApps}
       {!(live && drawn) && (
         <div onClick={(event) => clickedWords(state, waiting, words.current?.scrollTop ?? 0)(event)}>
@@ -361,6 +422,7 @@ function Body(props: BodyProps) {
         </div>
       )}
       <WaitingWords {...waiting} />
+      <Tools {...props} />
     </div>
   )
 }
@@ -371,13 +433,20 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
   // Typing in a note keeps its tab, as sending in a chat does.
   const keep = useCallback(() => host?.keep?.(tabId), [host, tabId])
   const waiting = useWaiting(state.ready, state.closed, session.unplaced)
+  // A note opens as its page.
+  const [canvas, setCanvas] = useState(false)
+  const onCanvas = useCallback(() => setCanvas((was) => !was), [])
+  const title = useDocTitle(view.doc) || data?.note.title || "Untitled"
   const gettingReady = waiting.active && !state.ready
   return (
     <div data-note-tab={id} data-note-ready={state.drawn || undefined} className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg)]">
-      <Bar data={data} link={view.link} editor={state.drawn ? state.editor : null} status={gettingReady ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)} />
+      <Bar data={data} link={view.link} editor={state.drawn ? state.editor : null} status={gettingReady ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)} canvas={canvas} onCanvas={onCanvas} title={title} />
       <Messages id={id} session={session} view={view} failed={state.failed} closedToAgents={data?.note.closedToAgents === true} />
-      <Body session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} />
-      <Agents session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} />
+      {/* Around both, so that the notices stay the same element, with what they were told, between page and canvas. */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <Body session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} canvas={canvas} onCanvas={onCanvas} />
+        <Agents session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} canvas={canvas} onCanvas={onCanvas} />
+      </div>
     </div>
   )
 }

@@ -128,7 +128,8 @@ person who has just lost access is sent the note's id once, with `action: "gone"
 - **Frames**: binary, one byte for the kind and then `y-protocols` sync, a marked update or a notice, holding an update of
   8 MB at most. The gateway sends the document's state, never stored changes. The frames, the notices and the close codes
   are written once, in `packages/gateway-events/src/human-note-frames.ts`, which both ends build on.
-- **One action**: the page marks an update that holds what one input event did, and only that (P5). The updates it kept
+- **One action**: the page marks an update that holds what one input event did, or on the canvas one press from down to
+  up, as what is drawn by dragging is written on the way, and only that (P5). The updates it kept
   while offline go each with its mark. The usual sync that follows them is never marked.
 - **Saved**: the gateway says how many of the connection's updates are committed. Sync alone cannot say it, since a deletion
   moves no state vector. Before a close of its own it commits what it had accepted and says so.
