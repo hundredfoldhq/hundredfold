@@ -3,6 +3,7 @@ import { createPortal } from "react-dom"
 import { Slot } from "./slot"
 
 import { MenuContentHost, MenuRootProvider, menuPart, preloadMenuPopup, useMenuRoot } from "./menu-root"
+import { returnFocusTo } from "./menu-focus"
 import type { OverlayDomProps } from "./overlay-placement"
 
 /**
@@ -68,12 +69,22 @@ function PointMenu({
 
 function ContextMenu({ children, onOpenChange }: { children?: React.ReactNode; modal?: boolean; onOpenChange?: (open: boolean) => void }) {
   const [point, setPoint] = React.useState<MenuPoint | null>(null)
+  const hadFocus = React.useRef<HTMLElement | null>(null)
+  const show = React.useCallback((next: MenuPoint) => {
+    const active = document.activeElement as HTMLElement | null
+    // Asked for again while still fading out, the menu may hold the focus itself: what had it before stands.
+    if (!active?.closest("[data-menu-surface]")) hadFocus.current = active
+    setPoint(next)
+  }, [])
   return (
     <PointMenu
       point={point}
-      show={setPoint}
+      show={show}
       onOpenChange={(open) => {
-        if (!open) setPoint(null)
+        if (!open) {
+          setPoint(null)
+          returnFocusTo(hadFocus.current, { atOnce: true })
+        }
         onOpenChange?.(open)
       }}
     >

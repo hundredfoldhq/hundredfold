@@ -1,4 +1,5 @@
 export { resumePendingWebQueueItems } from "./callback-queue-recovery.js";
+import { closeQueueRowsOnReset } from "./callback-queue-recovery.js";
 import { isHeldEngine } from "../sessions/held/flags.js";
 import { retryFailedChecks } from "../sessions/held/version-gate.js";
 import { awaitHandover, handoverBegun, hookIsFromCurrentProcess, toolsServed } from "../sessions/held/handover.js";
@@ -179,7 +180,7 @@ import { handleTodoDoneArchiveApi } from "./todo-done-archive-api.js";
 import { todoArchiveEnv } from "./todo-done-archive.js";
 import { deletePendingArchive } from "../sessions/todo-archive-pending.js";
 import { refuseRemoteMcpRoute, remoteMcpHasOperatorStanding } from "./remote-mcp/rules.js";
-import { handleScopedCaller, type ScopedGateDeps } from "./department-scope/gate.js";
+import { handleScopedCaller, todoInDepartment, type ScopedGateDeps } from "./department-scope/gate.js";
 import { refuseNoteCreate, refuseNoteUpdate } from "./department-scope/open-note-writes.js";
 import { handlePrivateTodos } from "./private-todo-gate.js";
 import { claimedDeliveryInto, deliveryIdOf, deliveryRefusal, stopRefusedHeartbeat } from "./own-delivery.js";
@@ -302,7 +303,7 @@ import { TodoDepartmentNotAllowedError } from "../shared/todo-departments-config
 import { canBeDepartment } from "../work-items/departments.js";
 import { DepartmentArchivedError, isDepartmentArchived } from "../work-items/department-archive.js";
 import { DepartmentBoundaryError, scopedDepartmentOf } from "../work-items/department-scope.js";
-import { assertAgentlessMayTakeOn } from "../work-items/department-guard.js";
+import { assertAgentlessMayTakeOn, assertMayHold } from "../work-items/department-guard.js";
 import { scopeDepartmentOfTodo } from "./department-scope/gate.js";
 import { parseStatusUpdateFields } from "./work-item-status-fields.js";
 import { cascadeOverrideRefusal, cascadeOverrideShapeError } from "./work-item-cascade-guard.js";
@@ -316,6 +317,7 @@ import { checkAssignee } from "./todo-assignee.js";
 import { reconcileWorkItem } from "../work-items/reconcile.js";
 import { openWorkItemRun } from "../work-items/runs.js";
 import { archiveWorkItem } from "../work-items/archive.js";
+import { noteWriterDetail } from "../work-items/block-reason.js";
 import { postReviewNote } from "../work-items/review-handoff.js";
 import { resolveOrgRoot } from "./work-item-owner.js";
 import { orgRegistry } from "./org-registry.js";
@@ -327,6 +329,7 @@ import { claimBeforeReplacing, freshSessionRefusal, parseFreshSession, REPLACED_
 import { recordCopy, recordWriters } from "../calendar/privacy/people-writes.js";
 import { behindSession, behindStart, UNKNOWN_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
 import { behindCaller, behindRequestOf, starterOfCaller } from "./starter.js";
+import { marksSessionOf, namedSessionOf, withNamedSession } from "./named-session.js";
 import { startTodoDispatcher, stickyDispatchRefusal, TODO_NOT_DISPATCHABLE, todoDispatchVerdict } from "./todo-dispatch.js";
 import { linkSelfStartedTodo } from "./todo-self-start.js";
 import {
@@ -448,6 +451,7 @@ import { handleSessionWaitsApi } from "./session-waits-api.js";
 import { handleToolDetailsApi } from "./tool-details-api.js";
 import { handleSubagentTranscriptApi } from "./subagent-transcript-api.js";
 import { resolveScopedCaller } from "./department-scope/caller.js";
+import { answeredSpentRetry, keyedDelegationRef, keyedDelegationTodo, refuseUnreadableReplay } from "./delegation-retry.js";
 import { choosesAccount, namesClaudeProfile, namesOwnLogin, resolvePrimaryEngine } from "../sessions/primary-profile.js";
 import { handleDepartmentsApi } from "./departments-api.js";
 import { handlePrivateBoardsApi } from "./private-boards-api.js";
@@ -711,7 +715,10 @@ function resolveWorkItemCaller(req: HttpRequest, res: ServerResponse, context: A
     json(res, { error: UNIDENTIFIED_TOOL_CALL_ERROR }, 403);
     return undefined;
   }
-  if (identity.kind === "operator") return { kind: 'operator', origin: readWriteOrigin(req.headers[WRITE_ORIGIN_HEADER]) };
+  if (identity.kind === "operator") {
+    const named = identity.namedSession;
+    return { kind: 'operator', origin: readWriteOrigin(req.headers[WRITE_ORIGIN_HEADER]), ...(named ? { namedSession: named } : {}) };
+  }
   const session = getSession(identity.callerId);
   if (!session) {
     json(res, { error: UNIDENTIFIED_TOOL_CALL_ERROR }, 403);
@@ -738,7 +745,8 @@ function calendarCallerOf(req: HttpRequest, caller: WorkItemCaller, context: Api
     return { kind: "person", slot: memberIdentity(person.userId), operator: accountStandsForOperator(db, person.userId), owner: true, actor };
   }
   if (standsForNobody(db, person)) return undefined;
-  return { kind: "person", slot: OPERATOR_ASSIGNEE, operator: true, owner: true, actor, ...(person.kind === "gateway" ? { gateway: true } : {}) };
+  const namedSession = namedSessionOf(req.headers, context.gatewayAuthToken);
+  return { kind: "person", slot: OPERATOR_ASSIGNEE, operator: true, owner: true, actor, ...(person.kind === "gateway" ? { gateway: true } : {}), ...(namedSession ? { namedSession } : {}) };
 }
 
 /** The zone a date-time without an offset is read in on a Todo route; `todoId` is undefined on create. */
@@ -921,14 +929,14 @@ function scopedGateDeps(req: HttpRequest, context: ApiContext): ScopedGateDeps {
 function resolveScopedWriteCallerIdentity(requestOrHeaders: HttpRequest | HttpRequest["headers"], context: ApiContext) {
   const request = scopedCallerRequest(requestOrHeaders);
   const headers = scopedCallerHeaders(requestOrHeaders);
-  return resolveCallerIdentity(headers, {
+  return withNamedSession(resolveCallerIdentity(headers, {
     sessionExists: (sessionId) => !!getSession(sessionId),
     verifySessionCapability,
     requireCapability: true,
     operatorAuthenticated:
       verifyGatewayAuth(headers, context.gatewayAuthToken, context.hundredfoldHome ?? HUNDREDFOLD_HOME)
       || (!shouldRequireGatewayAuth(context.getConfig()) && !!request && isSameOriginBrowserRequest(request, context.getConfig())),
-  });
+  }), headers, context.gatewayAuthToken);
 }
 
 /** Who is behind a write: everybody behind the session that makes it, or the person in the app (call C85). */
@@ -1361,9 +1369,11 @@ function workItemCommentAuthor(caller: WorkItemCaller): { author: string; author
 }
 
 /** The session a comment came from, from the verified caller identity — the
- *  agent never supplies it. The operator's own surface has none. */
-function workItemCommentSession(caller: WorkItemCaller): { sessionId?: string } {
-  return caller.kind === 'session' ? { sessionId: caller.callerId } : {};
+ *  agent never supplies it. The operator's own surface has none; a session named
+ *  beside the gateway's token writes nothing as itself, and its marks go with it. */
+function workItemCommentSession(caller: WorkItemCaller): { sessionId?: string; marksOf?: string } {
+  if (caller.kind === 'session') return { sessionId: caller.callerId };
+  return caller.namedSession ? { marksOf: caller.namedSession } : {};
 }
 
 /** The account an operator-surface comment is written under: the signed-in owner, or the forwarded proxy identity when
@@ -1665,7 +1675,7 @@ export async function handleApiRequest(
     const hundredfoldHome = context.hundredfoldHome ?? HUNDREDFOLD_HOME;
 
     const identifiedCaller = req.headers[TOOL_CALL_HEADER] !== undefined || req.headers[CALLER_SESSION_HEADER] !== undefined;
-    const memoryDeps = { getConfig: context.getConfig, home: hundredfoldHome };
+    const memoryDeps = { getConfig: context.getConfig, home: hundredfoldHome, emit: context.emit };
     // A memory route says how a session identifies itself where the gateway's own refusal would not (memory/routes.ts).
     if (identifiedCaller && refuseUnverifiedMemoryCaller(req, res, { method, pathname }, memoryDeps)) return;
     if (identifiedCaller && rejectUnverifiedIdentifiedApiCaller(req, res, method, pathname, context)) {
@@ -1685,8 +1695,8 @@ export async function handleApiRequest(
     hidePrivateSession({ method, pathname: url.pathname, url }, () => requestVisibility(req, context), (id) => hasGatewayBearerAuth(req.headers, context.gatewayAuthToken) && claimedDeliveryInto(req.headers, id));
     filterPrivateReplies(res, { method, pathname: url.pathname, url }, () => requestVisibility(req, context));
     pathname = url.pathname; // these gates show a Todo or session the caller may not see to the route as an unknown id
-    // FR-078: what private content a session is handed is recorded against it (private-mark-recorder.ts).
-    if (identifiedCaller) recordReceived(res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), () => requestVisibility(req, context));
+    // FR-078: what private content a session is handed is recorded against it (private-mark-recorder.ts), one the gateway's token only names included.
+    if (identifiedCaller || namedSessionOf(req.headers, context.gatewayAuthToken)) recordReceived(res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), () => requestVisibility(req, context));
     // FR-010: a session of a department-scoped employee reaches only its department (department-scope/gate.ts).
     if (identifiedCaller && await handleScopedCaller(req, res, { method, pathname, url }, resolveScopedWriteCallerIdentity(req, context), scopedGateDeps(req, context))) return;
     pathname = url.pathname;
@@ -2436,6 +2446,8 @@ export async function handleApiRequest(
         if (!trimmed) return badRequest(res, "title must not be empty");
         updates.title = trimmed.slice(0, 200);
       }
+      // A title is words in the chat: it takes the marks of the session that gives it, where the token names one.
+      const write = () => handOver(resolveScopedWriteCallerIdentity(req, context), () => updateSession(session.id, updates), (written) => [updates.title === undefined ? undefined : written?.id]);
       const fallbackPatch = parseFallbackModePatch(body.fallbackMode);
       if (!fallbackPatch.ok) return badRequest(res, fallbackPatch.error);
       if (fallbackPatch.mode !== undefined) updates.fallbackMode = fallbackPatch.mode;
@@ -2477,7 +2489,7 @@ export async function handleApiRequest(
       // A session balanced onto its own login, sent to it unbalanced: the pick goes with whatever else the request changes.
       if (moved.kind === "none" && moved.transportMeta) updates.transportMeta = moved.transportMeta;
       if (moved.kind === "switched") {
-        const switched = Object.keys(updates).length > 0 ? updateSession(params.id, updates) ?? moved.session : moved.session;
+        const switched = Object.keys(updates).length > 0 ? write() ?? moved.session : moved.session;
         context.emit("session:updated", { sessionId: params.id });
         return json(res, withFallbackView(serializeSessionResponse(switched, context), switched, context));
       }
@@ -2502,7 +2514,7 @@ export async function handleApiRequest(
         if (patch.updates?.effortLevel !== undefined) updates.effortLevel = patch.updates.effortLevel;
       }
       if (Object.keys(updates).length === 0) return badRequest(res, "no valid fields to update");
-      const updated = updateSession(params.id, updates);
+      const updated = write();
       if (!updated) return notFound(res);
       context.emit("session:updated", { sessionId: params.id });
       const cascade = cascadePlan.run?.();
@@ -2622,6 +2634,7 @@ export async function handleApiRequest(
       if (isTerminalSession(session)) return json(res, { error: TERMINAL_HAS_NO_TURN }, 409);
       killSessionEngines(context, session, SESSION_RESET_INTERRUPTION_REASON);
       context.sessionManager.getQueue().clearQueue(session.sessionKey || session.sourceRef || session.id);
+      closeQueueRowsOnReset(session);
       // Read after the kill, which may have marked the row (an app's side session is settled by it).
       const meta = { ...(getSession(params.id)?.transportMeta || {}) } as Record<string, unknown>;
       delete meta["engineOverride"];
@@ -2705,7 +2718,7 @@ export async function handleApiRequest(
       }
     }
 
-    if (await handleSessionQueueRoute({ method, pathname }, req, res, context, () => behindOfWrite(req, context))) return;
+    if (await handleSessionQueueRoute({ method, pathname }, req, res, context, { behind: () => behindOfWrite(req, context), caller: () => resolveScopedWriteCallerIdentity(req, context) })) return;
 
     // POST /api/sessions/bulk-delete
     if (method === "POST" && pathname === "/api/sessions/bulk-delete") {
@@ -3215,7 +3228,7 @@ export async function handleApiRequest(
       const actor = actingAsOperator ? "operator" : workItemActor(caller);
       const actorEmployee = actingAsOperator ? undefined : workItemActorEmployee(caller);
       const detail = writeDetail({
-        ...(note ? { note } : {}),
+        ...(note ? { note, ...noteWriterDetail(actor, marksSessionOf(caller)) } : {}),
         ...(actingAsOperator ? { asOperator: actingAsOperator } : {}),
         // An employee carrying out the operator's close in their chat: the actor is the operator, this names who did it.
         ...(lane.kind === "coordinator" && lane.employee ? { asOperatorEmployee: lane.employee } : {}),
@@ -3260,7 +3273,7 @@ export async function handleApiRequest(
           ? {
               // Cancellation keeps its dedicated archive path, with the human
               // authority every other operator-lane exit carries.
-              item: archiveWorkItem(params.id, actor, { human: true, ...(note ? { note } : {}) }),
+              item: archiveWorkItem(params.id, actor, { human: true, ...(note ? { note } : {}), marksOf: marksSessionOf(caller) }),
               escalated: false,
             }
           : transition(params.id, target as WorkItemStatus, actor, {
@@ -3417,6 +3430,7 @@ export async function handleApiRequest(
           human: true, ...(cascade ? { cascade: true } : {}),
           ...(caller.kind === "session" ? { callerSessionId: caller.callerId } : {}),
           ...(note ? { note } : {}),
+          marksOf: marksSessionOf(caller),
         });
         const activityReceiptId = persistTodoMutationActivity(req, context, archived, "archived", true, item.status);
         return json(res, withActivityReceipt({ workItem: writtenWorkItem(archived), archived: true }, activityReceiptId));
@@ -3479,8 +3493,10 @@ export async function handleApiRequest(
       const verdict = dispatchBody.at === undefined ? ({ kind: "now" } as const) : judgeDispatchAt(item, dispatchBody.at, () => dateEntryZone(req, context, caller, item.id), starterOfCaller(initDb(), req, context, caller));
       if (verdict.kind === "refused") return json(res, { error: verdict.error, ...(verdict.code ? { code: verdict.code } : {}), workItemId: item.id }, verdict.status);
       if (verdict.kind === "later") {
-        const scheduled = scheduleDispatch(item, verdict, workItemActor(caller), requesterUserId,
-          caller.kind === "operator" ? requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken) : undefined);
+        const scheduled = scheduleDispatch(item, verdict, {
+          by: workItemActor(caller), userId: requesterUserId, marksOf: caller.kind === "operator" ? caller.namedSession : undefined,
+          person: caller.kind === "operator" ? requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken) : undefined,
+        });
         emitTodoProjectionEvent(context, item.id, "dispatch-scheduled");
         return json(res, scheduled);
       }
@@ -3489,6 +3505,8 @@ export async function handleApiRequest(
       const press = itemForPress(item);
       const started = startTodoDispatcher(press.item, context, {
         actor: workItemActor(caller),
+        // The chat started carries the pressing session's private marks (FR-078).
+        wordsOf: marksSessionOf(caller),
         // Who is behind the press: a person's own employee is started only for that person or their other employees (call C83).
         by: starterOfCaller(initDb(), req, context, caller),
         behind: behindCaller(initDb(), req, context, caller),
@@ -4143,6 +4161,11 @@ export async function handleApiRequest(
       if (!notify.ok) return badRequest(res, notify.error);
       const notifyRefused = notify.notifyParent === false ? notifyParentRefusal(delegationCaller, parentSessionId) : undefined;
       if (notifyRefused) return json(res, { error: notifyRefused }, 403);
+      // A replay and an owed retry both answer from what was stored: whether the caller may still read its Todo is asked first.
+      const mayRead = (todoId: string): boolean => {
+        const scoped = resolveScopedCaller(delegationCaller);
+        return requestVisibility(req, context).canReadTodo(todoId) && (!scoped || todoInDepartment(todoId, scoped.department));
+      };
       // A completed first call is the durable idempotency receipt. Resolve it
       // before re-validating the remaining mutable request context: the caller-
       // chosen key owns the result, and an ordinary retry returns the original
@@ -4154,6 +4177,7 @@ export async function handleApiRequest(
           if (!replay.workItemId) {
             return json(res, { error: "delegation idempotency receipt exists without a linked Todo", sessionId: replay.id }, 409);
           }
+          if (!mayRead(replay.workItemId)) return refuseUnreadableReplay(res);
           // The stored state, never the replayed request's flag.
           const replayed = delegationReplayBody(replay, !spawned);
           return json(res, parentSessionId && activeDetachment(parentSessionId, replay.id) ? { ...replayed, notifyParent: false } : replayed);
@@ -4182,6 +4206,12 @@ export async function handleApiRequest(
       }
       const delegateAsRoot = spawnAsRootRefusal(delegationCaller, employeeName);
       if (delegateAsRoot) return json(res, { error: delegateAsRoot }, 403);
+      // A keyed delegation of a new Todo sent again after its start failed goes on with the Todo it made, and only while that
+      // start is still owed. It is then judged as a delegation of that Todo is.
+      const resumed = keyedDelegationTodo(callerRef, idempotencyDigest, body.workItemId);
+      if (resumed && answeredSpentRetry(res, resumed, employeeName ?? null, mayRead(resumed.id))) return;
+      const namedWorkItemId = typeof body.workItemId === "string" && body.workItemId.trim() ? body.workItemId.trim() : undefined;
+      const requestedWorkItemId = resumed?.id ?? namedWorkItemId;
       const fallbackParam = parseFallbackModeParam(body.fallbackMode);
       if (!fallbackParam.ok) return badRequest(res, fallbackParam.error);
       const fresh = parseFreshSession(body.freshSession);
@@ -4233,8 +4263,8 @@ export async function handleApiRequest(
       // and a caller repeating the engine that just failed would defeat it.
       // A named engine with no model resolves that engine's default, so the
       // previous engine's model is not carried across.
-      const todoDispatch = typeof body.workItemId === "string" && isTodoId(body.workItemId.trim())
-        ? resolveTodoDispatch(body.workItemId.trim(), context.getConfig(), employeeName ?? null, delegatorSession)
+      const todoDispatch = requestedWorkItemId && isTodoId(requestedWorkItemId)
+        ? resolveTodoDispatch(requestedWorkItemId, context.getConfig(), employeeName ?? null, delegatorSession)
         // A new Todo carries nothing yet, but the delegator's own private content may be in the brief (FR-077).
         : { ok: true as const, preamble: { prefix: privateNoticePrefix(initDb(), { speaking: delegatorSession ? [delegatorSession.id] : [] }), engine: null, model: null } };
       if (!todoDispatch.ok) return json(res, { error: todoDispatch.error }, 409);
@@ -4261,10 +4291,7 @@ export async function handleApiRequest(
         typeof body.title === "string" && body.title.trim() ? (body.title as string).trim() : task.split("\n")[0].trim()
       ).slice(0, 200);
 
-      const requestedWorkItemId = typeof body.workItemId === "string" && body.workItemId.trim()
-        ? body.workItemId.trim()
-        : undefined;
-      if (body.workItemId !== undefined && !requestedWorkItemId) {
+      if (body.workItemId !== undefined && !namedWorkItemId) {
         return badRequest(res, "workItemId must be a non-empty string when provided");
       }
 
@@ -4293,10 +4320,13 @@ export async function handleApiRequest(
           starterOfCaller(initDb(), req, context, delegationCaller.kind === "session" ? { kind: "session", session: getSession(delegationCaller.callerId)! } : { kind: "operator" }));
         if (barred) return json(res, { error: barred.message, code: barred.code, workItemId: workItem.id }, 409);
         // The assignment below moves the Todo to the delegate's board: not to one the caller is not on, which would hide it from them.
-        const leaves = employeeName ? moveRefusal(initDb(), workItem, delegateEmployee?.department ?? null, requestVisibility(req, context), employeeName) : undefined;
+        // An owed retry's Todo is already the delegate's, on whichever board it has been moved to since: it is not given again.
+        const leaves = employeeName && !resumed ? moveRefusal(initDb(), workItem, delegateEmployee?.department ?? null, requestVisibility(req, context), employeeName) : undefined;
         if (leaves) return json(res, { error: leaves.message, code: leaves.code, workItemId: workItem.id }, 409);
         // A bare engine has no agent to assign, so the hold rule would never see it.
         if (!employeeName) assertAgentlessMayTakeOn(workItem.id, scopeDepartmentOfTodo(workItem));
+        // Nothing assigns an owed retry's Todo again, so whether its delegate may still hold it is asked here.
+        else if (resumed) assertMayHold(employeeName, workItem.id, scopeDepartmentOfTodo(workItem));
       } else {
         // A closed department policy classifies by work, not by who does it: leave it to the
         // store's default, except for a scoped delegate, whose Todo can only be in its department.
@@ -4317,7 +4347,7 @@ export async function handleApiRequest(
             status: "backlog",
             source: "delegation",
             sourceRef: idempotencyDigest
-              ? `delegate:${callerRef}:idempotency:${idempotencyDigest}`
+              ? keyedDelegationRef(callerRef, idempotencyDigest)
               : `delegate:${callerRef}:${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
             assignee: employeeName ?? null,
             workedByNonMember: !employeeName,
@@ -4409,7 +4439,7 @@ export async function handleApiRequest(
         ? { kind: "session", callerId: delegationCaller.callerId, session: getSession(delegationCaller.callerId)! }
         : { kind: "operator" };
       const delegationActor = workItemActor(delegationWorkItemCaller);
-      if (requestedWorkItemId && employeeName) {
+      if (namedWorkItemId && employeeName) {
         try {
           workItem = assignWorkItem(workItem.id, employeeName, delegateEmployee?.department ?? null, delegationActor,
             { actorEmployee: workItemActorEmployee(delegationWorkItemCaller) }) ?? workItem;
@@ -4499,10 +4529,11 @@ export async function handleApiRequest(
         session = handOver(delegationCaller, () => {
           const created = createDelegate();
           if (asksToDetach) detachSession(parentSessionId!, created.id, "creation");
+          // The brief's own marks, in the write that stores it: a chat that cannot carry them is not made.
+          recordMarks(initDb(), created.id, project.boards);
+          new FileAccess(requestVisibility(req, context)).markGiven(attachments, created.id);
           return created;
         }, (created) => [created.id]);
-        recordMarks(initDb(), session.id, project.boards);
-        new FileAccess(requestVisibility(req, context)).markGiven(attachments, session.id);
         recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName ?? null));
         chargeAccountStart(selection);
         rehomeAttachmentsToSession(attachments, session.id);
@@ -4669,6 +4700,8 @@ export async function handleApiRequest(
         effortLevel: body.effortLevel,
         scopedCaller: resolveScopedCaller(spawnCaller) !== null,
         operatorCaller: spawnCaller.kind === "operator",
+        agentStarted: spawnCaller.kind === "operator" && spawnCaller.namedSession !== undefined,
+        fromAppPage: req.headers[wireHeader("caller-kind")] === "page",
         fallbackMode: body.fallbackMode,
         fallbackTarget: body.fallbackTarget,
         parentSessionId: body.parentSessionId,
@@ -5497,8 +5530,11 @@ export async function handleApiRequest(
       if (!_parsed.ok) return;
       const body = _parsed.body as any;
       if (!body.channel || !body.text) return badRequest(res, "channel and text are required");
+      // A session's message is its employee's, so a reply to it in the chat can go back to them.
+      const sender = resolveScopedWriteCallerIdentity(req, context);
+      const from = sender.kind === "session" ? getSession(sender.callerId) : undefined;
       await connector.sendMessage(
-        { channel: body.channel, thread: body.thread },
+        { channel: body.channel, thread: body.thread, ...(from?.employee ? { sentBy: { employee: from.employee, session: from.id } } : {}) },
         redactText(String(body.text)),
       );
       return json(res, { status: "sent" });

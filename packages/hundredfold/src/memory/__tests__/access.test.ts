@@ -96,19 +96,27 @@ describe("a person", () => {
   });
 });
 
-describe("a closed store", () => {
-  it("is a private board's, for the operator and its members too, from the moment the board is private", async () => {
-    const member = await w.h.join("robin@example.test", "owner", "ops", "Robin");
-    expect(access.isStoreClosed(w.h.db, "board:ops")).toBe(false);
+describe("a private store", () => {
+  const THEIRS = { personalOwner: "user:somebody" };
+  const hideFrom = async (department: string) => (await import("../../calendar/__tests__/private-boards-fixture.js")).makePrivate(w.h.db, department, THEIRS);
+
+  it("is read by its board's members alone, by what each is on the board", async () => {
+    const member = await w.h.join("robin@example.test", "collaborator", "ops", "Robin");
     await hide("ops");
-    expect(access.isStoreClosed(w.h.db, "board:ops")).toBe(true);
-    expect(access.personStoreRole(w.h.db, w.op.id, "board:ops")).toBeNull();
-    expect(access.personStoreRole(w.h.db, undefined, "board:ops")).toBeNull();
-    expect(access.personStoreRole(w.h.db, member.userId, "board:ops")).toBeNull();
-    expect(access.isStoreClosed(w.h.db, "company")).toBe(false);
+    expect(access.isPrivateStore(w.h.db, "board:ops")).toBe(true);
+    // The operator made it private, so it is theirs to manage as its owner.
+    expect(access.personStoreRole(w.h.db, w.op.id, "board:ops")).toBe("owner");
+    expect(access.personStoreRole(w.h.db, member.userId, "board:ops")).toBe("collaborator");
+    expect(access.isPrivateStore(w.h.db, "company")).toBe(false);
   });
 
-  it("stays closed to a second owner and to a browser with no account, whether or not the operator is confirmed", async () => {
+  it("never opens by the company's owner role, and a personal store only to its owner", async () => {
+    const member = await w.h.join("robin@example.test", "owner", "ops", "Robin");
+    await hideFrom("ops");
+    expect([w.op.id, undefined, member.userId].map((userId) => access.personStoreRole(w.h.db, userId, "board:ops"))).toEqual([null, null, null]);
+  });
+
+  it("stays closed to a second owner, and to a browser with no account once the operator is confirmed", async () => {
     const world = await import("../../accounts/__tests__/operator-world.js");
     expect((await world.confirm(w.h, w.op)).status).toBe(200);
     const second = await world.makeOwner(w.h, "nico@example.test");
@@ -117,8 +125,8 @@ describe("a closed store", () => {
     for (const confirmed of [false, true]) {
       world.forgetChoice(w.h);
       if (confirmed) expect((await world.confirm(w.h, w.op)).status).toBe(200);
-      expect({ confirmed, roles: roles("board:ops") }).toEqual({ confirmed, roles: [null, null] });
-      // Both have the company's view of everything that is not closed.
+      // Until one account is confirmed, every owner account and a browser with none are the operator.
+      expect({ confirmed, roles: roles("board:ops") }).toEqual({ confirmed, roles: confirmed ? [null, null] : ["owner", "owner"] });
       expect(roles("company")).toEqual(["operator", "operator"]);
     }
   });
@@ -140,6 +148,12 @@ describe("what a role may do to an entry", () => {
   it("lets the operator delete an archived entry", () => {
     expect(access.entryCan("operator", false).delete).toBe(false);
     expect(access.entryCan("operator", true).delete).toBe(true);
+  });
+
+  it("lets a private store's owner alone delete an archived entry of it", () => {
+    expect(["owner", "collaborator", "viewer", "operator"].map((role) => access.entryCan(role as never, true, true).delete))
+      .toEqual([true, false, false, false]);
+    expect(access.entryCan("owner", false, true).delete).toBe(false);
   });
 
   it("is the company's view for an owner and a paired browser", () => {

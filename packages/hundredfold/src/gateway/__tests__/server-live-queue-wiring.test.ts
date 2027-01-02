@@ -10,8 +10,8 @@ import yaml from "js-yaml";
  * until the gateway registers its live queue, and the live queue afterwards.
  * server.ts owns both calls, so this boots the real `startGateway` in a throwaway
  * home and reads the check's answer for a row the live queue does not hold at
- * each point of the boot and at shutdown. The row is a connector session's: a
- * boot replay never re-dispatches it, so nothing but the live queue can say it
+ * each point of the boot and at shutdown. The row is written once the boot
+ * replay has run, so nothing dispatches it and only the live queue can say it
  * will not run.
  *
  * Dropping the registration, moving it before the replay, or dropping the
@@ -22,6 +22,8 @@ import yaml from "js-yaml";
 const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-live-queue-wiring-"));
 process.env.HUNDREDFOLD_HOME = tmpHome;
 
+/** Writes the probe's queue row, behind the replay that would have run it. */
+let parkProbeRow: () => void = () => {};
 /** What the check answered for the probe row at the step the boot had reached. */
 const owedAt: Record<string, boolean> = {};
 let probeSessionId = "";
@@ -37,6 +39,8 @@ vi.mock("../api.js", async (importOriginal) => {
     ...actual,
     resumePendingWebQueueItems: (...args: Parameters<typeof actual.resumePendingWebQueueItems>) => {
       actual.resumePendingWebQueueItems(...args);
+      parkProbeRow();
+      parkProbeRow = () => {};
       owedAt.afterQueueReplay = probeOwed();
     },
   };
@@ -82,8 +86,8 @@ beforeAll(async () => {
   const { gatewayOwesTurn } = await import("../../sessions/owed-turns.js");
   const { loadConfig } = await import("../../shared/config.js");
 
-  // A connector session whose last turn failed and whose queue row is still pending.
-  // Boot never replays it, and no live queue has it, so it is a row nothing will run.
+  // A session whose last turn failed and whose queue row is still pending, written
+  // after the replay. No live queue has it, so it is a row nothing will run.
   const session = registry.createSession({
     engine: "claude",
     source: "slack",
@@ -92,7 +96,7 @@ beforeAll(async () => {
   });
   probeSessionId = session.id;
   registry.updateSession(session.id, { status: "error", attemptOutcome: "failed", lastError: "the turn ended badly" });
-  registry.enqueueQueueItem(session.id, "slack:live-queue-wiring-probe", "a turn nothing will run");
+  parkProbeRow = () => { registry.enqueueQueueItem(session.id, "slack:live-queue-wiring-probe", "a turn nothing will run"); };
   probeOwed = () => gatewayOwesTurn(probeSessionId);
 
   const { startGateway } = await import("../server.js");

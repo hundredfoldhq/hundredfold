@@ -1,3 +1,4 @@
+import { inheritMarks } from "../calendar/privacy/marks.js";
 import { carrying } from "../calendar/privacy/notice.js";
 import { NOBODY_BEHIND } from "../calendar/privacy/session-people.js";
 import { spawnSession } from "../gateway/spawn-session.js";
@@ -7,6 +8,7 @@ import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { redactText } from "../shared/redact.js";
 import { linkSession } from "../work-items/store.js";
+import { textWritersOf } from "./payload.js";
 import { renderSpawnPrompt, renderTemplate } from "./template.js";
 import type { ActionOutcome, HookPayload } from "./types.js";
 
@@ -15,7 +17,7 @@ export { runCommandAction } from "./command-action.js";
 /** Start the hook's session: no parent (its callback must not wake the actor), hook provenance, the full payload in the prompt. */
 export async function runSpawnAction(context: ApiContext, spawn: BoardHookSpawn, payload: HookPayload): Promise<ActionOutcome> {
   const outcome = await spawnSession(context, {
-    ...carrying(initDb(), [payload.todo.id], renderSpawnPrompt(spawn.prompt, payload)),
+    ...briefOf(spawn, payload),
     employee: spawn.employee,
     // Judged where the Todo is before it came here: a person's own employee only on its person's personal board (call C83).
     starter: { kind: "hook" },
@@ -32,6 +34,24 @@ export async function runSpawnAction(context: ApiContext, spawn: BoardHookSpawn,
   linkHookSession(payload, sessionId);
   if (outcome.dispatched) return { status: "ok", sessionId };
   return { status: "error", sessionId, error: redactText(outcome.session.lastError ?? "the session was created but could not be started") };
+}
+
+/**
+ * The prompt the hook's session starts on, and the marks its row is written with (FR-078): the Todo's board, and, where the
+ * payload carries words (a comment, a move's note, why a Todo is blocked), those of the sessions that wrote them.
+ */
+function briefOf(spawn: BoardHookSpawn, payload: HookPayload): ReturnType<typeof carrying> {
+  const db = initDb();
+  const brief = carrying(db, [payload.todo.id], renderSpawnPrompt(spawn.prompt, payload));
+  const writers = textWritersOf(payload);
+  if (writers.length === 0) return brief;
+  return {
+    prompt: brief.prompt,
+    onCreated: (sessionId) => {
+      brief.onCreated(sessionId);
+      for (const writer of writers) inheritMarks(db, writer, sessionId);
+    },
+  };
 }
 
 /**

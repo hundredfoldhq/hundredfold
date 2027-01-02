@@ -30,6 +30,7 @@ import { PRODUCT_NAME, productBanner } from "../shared/brand.js";
 import { handleLostBackgroundTasks } from "../sessions/lost-background-tasks.js";
 import { releaseEngineOnMove } from "../sessions/engine-move-release.js";
 import { acknowledgeRestartRequesters, backgroundWorkAtShutdown, interruptRunningSessionsForShutdown, recordSessionsRunningAtBoot, resumeRestartInterruptedSessions } from "../sessions/restart-resume.js";
+import { recordCutOffCronFires } from "../sessions/cron-fire.js";
 import { initDb } from "../shared/db.js";
 import { SessionManager } from "../sessions/manager.js";
 import { notifyOperatorChannel, recoverSessionDeliveryStateOnStartup } from "../sessions/callbacks.js";
@@ -98,6 +99,7 @@ import { startMemorySweep } from "../memory/sweep.js";
 import { memoryOn, warnAboutMemoryProblems } from "../shared/memory-config.js";
 import { startLateralSendWatch } from "./lateral-send-watch.js";
 import { createGatewayRequestHandler } from "./request-handler.js";
+import { watchEventLoop } from "./stall-watch.js";
 import { sessionCommGuards, LATERAL_MAX_HOPS } from "./session-comm-guards.js";
 import { rejectCrossOriginUpgrade, rejectPtyUpgrade, rejectUnverifiedIdentifiedUpgradeCaller } from "./upgrade-guards.js";
 import { requestPerson } from "../accounts/request-account.js";
@@ -498,6 +500,8 @@ export async function startGateway(
   if (recovered > 0) {
     logger.info(`Recovered ${recovered} stale session(s) — marked as "interrupted" for resume`);
   }
+  // Before the listener opens: a message that runs in a job's chat ahead of this would hide the run the restart cut off.
+  recordCutOffCronFires();
   const settledPhases = settleLegacyWorkflowPhaseSessions();
   if (settledPhases > 0) logger.info(`Settled ${settledPhases} Workflow phase session(s) left running by a previous version`);
   // GRS-003a split-brain fix: the sessions just flipped running→interrupted above, so any
@@ -846,7 +850,7 @@ export async function startGateway(
     const connector = createConnector(instance);
     connector.onMessage((msg) => {
       const emp = instance.employee ? employeeRegistry.get(instance.employee) : undefined;
-      routeConnectorMessage(sessionManager, msg, connector, emp).catch((err) => {
+      routeConnectorMessage(sessionManager, msg, connector, emp, employeeRegistry).catch((err) => {
         reportRegistryFault(err, `connector ${instance.id}`);
         logger.error(`${instance.id} route error: ${err instanceof Error ? err.message : err}`);
       });
@@ -1391,6 +1395,8 @@ export async function startGateway(
     };
     listen();
   });
+  // From here on a blocked event loop leaves callers waiting; the boot before it blocks by design.
+  const stopLoopWatch = watchEventLoop();
 
   // Deferred non-critical startup work (perf: the gateway is now accepting
   // requests). The work-item startup reconcile is best-effort, idempotent, and
@@ -1443,7 +1449,7 @@ export async function startGateway(
   const restartNotices = acknowledgeRestartRequesters(restartRecordGateway);
   if (restartNotices > 0) logger.info(`Persisted gateway restart notice in ${restartNotices} requesting session(s)`);
 
-  // Replay any pending web queue items (e.g. gateway restart mid-run) only after
+  // Replay any pending queue items (e.g. gateway restart mid-run) only after
   // the hundredfold MCP attach gate is armed. Recovered Codex first turns need the same
   // resolved builtin-hundredfold server as normal web/connector turns so their rollout
   // is written under the per-session CODEX_HOME that later resumes will use.
@@ -1510,7 +1516,7 @@ export async function startGateway(
     shuttingDown = true;
 
     // Stop the periodic sweeps before we start marking sessions interrupted below — a mid-shutdown sweep must not race the teardown.
-    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); stopOperatorAccount(); calendarNotices.stop(); stopCalendarHooks(); stopCalendarRealtime(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopMemorySweep(); void memoryRuntime.stop(); stopLateralSendWatch(); stopSessionSchedulers(); stopScheduledMessages(); stopTodoDoneArchive();
+    registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); stopOperatorAccount(); calendarNotices.stop(); stopCalendarHooks(); stopCalendarRealtime(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopMemorySweep(); void memoryRuntime.stop(); stopLateralSendWatch(); stopSessionSchedulers(); stopScheduledMessages(); stopTodoDoneArchive(); stopLoopWatch();
     backgroundRefreshes.stop(); stopCommentRouting(); stopBoardHooks(); apiContext.workGrants?.stop();
     stopScheduler(); // before the engines are killed, so no cron time is claimed by a gateway that is going down
 

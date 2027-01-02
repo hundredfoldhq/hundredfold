@@ -87,6 +87,7 @@ export class CronConnector implements Connector {
       thread: target.thread,
       messageTs: target.messageTs,
       replyContext: target.replyContext,
+      sentBy: target.sentBy,
     };
 
     if (asReply) {

@@ -19,7 +19,7 @@ import { scopeDepartmentOfItem } from "../work-items/department-scope.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
-import { isStoreClosed, type MemoryCaller } from "./access.js";
+import { isPrivateStore, type MemoryCaller } from "./access.js";
 import { boardStore } from "./types.js";
 
 export interface ProvenanceViewer {
@@ -59,27 +59,29 @@ function memberViewer(db: Database, userId: string): ProvenanceViewer {
 }
 
 /**
- * A session is shown nothing on a private board, member of it or not: a private board is closed to memory until private
- * stores are built (plan M14), and naming one of its Todos to a session would mark that session. A scoped session is
- * held to its department besides.
+ * A session is shown what is on a private board only when it already carries that board's mark, member or not (FR-028a):
+ * naming one of its Todos to a session that does not would mark it. A scoped session is held to its department besides.
  */
 function sessionViewer(db: Database, session: Session): ProvenanceViewer {
   const scoped = sessionScopeDepartment(session);
   const visibility = new Visibility(db, { kind: "session", sessionId: session.id, employee: session.employee ?? null });
   const inScope = (department: string | null | undefined): boolean => !scoped || department === scoped;
-  const openTodo = (item: WorkItem): boolean => boardsOfTodos(db, [item.id]).length === 0 && inScope(scopeDepartmentOfItem(item, getWorkItem));
+  const carried = new Set(boardsOfSession(db, session.id));
+  const within = (boards: readonly string[]): boolean => boards.every((board) => carried.has(board));
+  const shownTodo = (item: WorkItem): boolean => within(boardsOfTodos(db, [item.id])) && inScope(scopeDepartmentOfItem(item, getWorkItem));
   // As the scoped gate has it: its department's sessions, and whoever asked for this one.
   const inReach = (target: Session): boolean => inScope(target.scopeDepartment) || target.id === session.parentSessionId;
   return {
     seesTodo: (id) => {
       const item = getWorkItem(id);
-      return !!item && openTodo(item) && visibility.canReadTodo(id);
+      return !!item && shownTodo(item) && visibility.canReadTodo(id);
     },
     seesSession: (id) => {
       const target = getSession(id);
-      return !!target && boardsOfSession(db, id).length === 0 && inReach(target) && mayNameSession(visibility, id);
+      return !!target && within(boardsOfSession(db, id)) && inReach(target) && mayNameSession(visibility, id);
     },
-    seesBoard: (department) => !isStoreClosed(db, boardStore(department)) && inScope(department) && visibility.mayNameBoard(department),
+    seesBoard: (department) => (!isPrivateStore(db, boardStore(department)) || carried.has(department))
+      && inScope(department) && visibility.mayNameBoard(department),
     toldAs: (identity) => identity,
   };
 }

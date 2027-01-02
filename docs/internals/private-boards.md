@@ -280,7 +280,9 @@ which lets an agent stop only what it spawned or delegated to.
 
 **A session that has received private content is marked for the rest of its life.** (A [person's own agent](#a-persons-own-agents) carries its person's personal board's mark from its first moment, and that one mark is not handed on.) The mark
 survives unlinking the Todo, follows a copy of the session, and passes on with what the session
-sends: a reply to its parent, a message, a spawn, a delegation or a file pushed into another chat. The mark decides who may read the session and what it
+sends: a reply to its parent, a message, a spawn, a delegation or a file pushed into another chat. It passes on too with a message an agent sent to Telegram, when a
+reply gives its text to another session: the boards are kept with the message as it is sent (`connectors/shared/sent-by.ts`), and the
+text is left out when they could not be read or the mark cannot be written (`sessions/connector-sender.ts`). The mark decides who may read the session and what it
 handed on, and nothing else:
 
 - the session, its transcript, files, queue and sockets are read by the board's members alone;
@@ -295,6 +297,14 @@ The mark is written with what is handed over, in one transaction (`gateway/hand-
 is sent. If the mark cannot be written, nothing is handed over; a request that is refused, or that hands nothing over,
 leaves no mark. A route that stores a session's words for another goes through `handOver`; what the gateway delivers by
 itself (a child's reply, a notice) is marked in the write that claims the delivery.
+
+A sub-task is on its root's board, whatever department it names, so a child under its parent goes under the parent's
+board's mark, and under an open parent it is open too. A child moved to another private board before its parent is told
+that it settled is left out of what the parent is told.
+
+A status move's note and the reason of a block are a session's words like any other. A chat a board hook starts on the
+move, and a parent's owner told that a child settled, take the marks of the session that wrote them. A move keeps the
+session its note is from.
 
 **A board member's chat with their own agent** is read by the same rule. It is theirs only while they are on every private
 board it carries, by its marks and by the Todo it is linked to. While they are off one (taken off it, or the board made
@@ -316,7 +326,8 @@ archived ones included: the chats of a Todo that leaves it, and those of its sub
 (`work-items/project-marks.ts`), because their briefs may have given a project's name and description. It does not matter whether
 the Todo was in one, since its history does not name every project it was read in.
 
-**The gateway holds back none of its writes.** Until December 2026 it refused a marked session shared notes, a Todo's
+**The gateway holds back one kind of write: memory.** A marked session saves to no [memory store](#memory-stores) but a private
+one. Until December 2026 it refused a marked session shared notes, a Todo's
 title, notes, person or priority, comments and new Todos on boards others read, messages to people off the board, reasons on
 a calendar, free text in a calendar's settings, and everything else not listed as allowed, and kept its calendar titles,
 notes and reasons as private words. All of that is gone: after reading anything, an agent writes as it could before reading,
@@ -340,8 +351,8 @@ answers as for a file that was never there. That holds for a person and for a ca
 - A file in several chats is open to whoever may read any one of them, and any of those owners may delete it.
 - A file in no chat is every owner's, as before. That is one a person uploaded and has not yet sent, one stored without a chat
   by a person or by a session whose chat is open to everybody, and one from before the table that no message shows and no
-  chat's folder holds: nothing says whose it is, and closing it would take it from everybody. A session that stores with the
-  gateway's token is taken for a person unless it sends both its caller-session header and that session's capability.
+  chat's folder holds: nothing says whose it is, and closing it would take it from everybody. What counts as
+  stored by a session is said below, under calls from a session's shell.
 - Deleting a chat opens none of its files: its marks and its rows in `file_chats` stay.
 - An agent's list of files leaves out those of private chats, as its list of chats does. A session that reads one by name, or
   gives one to another chat, is marked with the board, unless the file is also in an open chat: one that carries nothing private and is
@@ -353,6 +364,20 @@ answers as for a file that was never there. That holds for a person and for a ca
   and the trigger goes on recording under it. What only the newer code records (an agent's send, a copy's tool pictures) is missing
   for that time, which can keep such a file from the readers of the second chat and opens nothing.
 
+**Calls from a session's shell.** A session's instructions have every call it makes send the gateway's token with its
+caller-session header and capability, as its tools do, and every rule here then judges it as that session. A call with the token
+and `X-Hundredfold-Session-Id` only is the operator's in what it reads and may do, since nothing proves the name
+(`gateway/named-session.ts`). The name still closes. The session takes the marks of what the call is given, and of what a refused
+order on a calendar names. A chat takes the session's marks when the call stores or pushes a file into it, messages it now or for
+later, rewrites a message waiting in it, answers its question, gives it a title, delegates to it, or starts it, by a dispatch now
+or one set for later. A comment made by such a call keeps the session's name beside it, and a chat the comment wakes or reaches
+takes the marks too: by a `@` mention, a `~` tag, a reply, the note a move into review carries, or a board hook on comments.
+Everybody behind the session is then behind a chat it writes a message, a file or an answer in. Two things keep the operator alone
+behind them, as the call is the operator's: a dispatch set for later, and whoever a new chat acts for. A comment made this way has
+nobody known behind it: a chat that its mention, tag, reply or note wakes or reaches records an unknown person, and nobody from
+the named session. An answer to a Todo's question keeps the session's name too, so where the asker is gone, the chat the Todo's
+owner is told it in takes the marks of that session and of the asker. A call with the token alone is the operator's.
+
 **Work scheduled for later** is judged as a person's press would be when it is scheduled or changed and again when
 its time comes: a dispatch armed on a board that is private to someone else, or for someone off the board, starts nothing,
 and the Todo's activity says why. A dispatch armed by a held session (a scheduler run or a member's chat) that can no longer write to the Todo's board starts nothing either; one armed by an ordinary session that has read something private starts as scheduled.
@@ -362,7 +387,7 @@ nobody can schedule one to a member's scheduler run.
 **A question an agent asks belongs to what it is asked on.** One on a private board's Todo, with its
 options and its answer, is read and answered by the board's members alone, in the app or on a voice
 call; to anyone else it does not exist. A session may not
-ask in its own chat if the operator cannot open that chat, since nobody else answers there. An
+ask in its own chat if neither the operator nor any other instance owner can open that chat, since nobody else answers there. An
 agent that has left the board by the time of the answer is not told it: the answer goes to the
 Todo's owner, if the board is open to them.
 
@@ -421,4 +446,27 @@ These are bound by the session's instructions only:
 **The instance owner can read the database.** Privacy here is between users of the app, not against
 the person running the host.
 
-Separate memory stores for each board or department are not part of this.
+## Memory stores
+
+With [memory](../memory.md) on, each board has a store, and a private board's store is private. There is no second membership or
+mark for it:
+
+- **Who reads it** is whoever `Visibility.canReadBoard` answers for, asked on each request (`memory/access.ts`, `memory/scope.ts`).
+  A scoped session is held to its own department's besides.
+- **A recall that names it** marks the session with the board, by the mark described above, before anything is answered. So does
+  nothing else in memory: a write marks nothing.
+- **The mark restricts and never grants.** A marked session writes to the private store it is marked with and nowhere else (new
+  entries, edits and archiving). One marked by a reply that is no member writes by deposit, reads nothing of the store and is
+  never told its name. Its other writes are as before.
+- **A deposit** is any write into a private store by a session that is not both marked with it and a member: it answers an id and
+  nothing about the store, and marks nothing.
+- **What a session is told** (`memory/instructions.ts`) names only stores it may read, a personal store by its owner. A session
+  that is marked while it runs is told on its next turn (`memory/told.ts`), in the prompt each engine gets, a usage-limit retry and
+  a fallback link included. A person's own agent is told of its own board's mark by its instructions alone. A running chat is
+  not told when it gains or loses another private store it may name. A new chat's section lists them, and asking for one it may
+  no longer read is refused as if it did not exist.
+
+A board that is opened again takes its store with it: the mark stops counting and the entries are a department's.
+
+The mem0 server holds private entries beside the others, each store under its own namespace, behind one key that only the gateway
+has.

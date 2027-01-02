@@ -2,7 +2,7 @@ import type { JsonObject, SessionDeliveryPayload } from "../shared/types.js";
 import { initDb } from "../shared/db.js";
 import { getSession } from "../sessions/registry.js";
 import type { ChildSettleRow } from "./child-settles.js";
-import { toldMoveText } from "./block-reason.js";
+import { toldMoveText, toldMoveWriters } from "./block-reason.js";
 import { getWorkItem, type WorkItem } from "./store.js";
 
 /** How much of the move's note (a move to blocked: its blocker comment) a wake carries; the child's own comments hold the rest. */
@@ -16,6 +16,8 @@ interface SettledChild {
   now: string | undefined;
   mover: string;
   note: string | undefined;
+  /** The sessions whose words the note is. */
+  writers: string[];
 }
 
 function clip(text: string, max: number): string {
@@ -54,13 +56,15 @@ function describeMover(row: ChildSettleRow): string {
 
 function settledChild(row: ChildSettleRow): SettledChild {
   const child = getWorkItem(row.childId);
-  const note = toldMoveText({ workItemId: row.childId, toStatus: row.toStatus, detail: eventDetail(row.eventId) });
+  const move = { workItemId: row.childId, toStatus: row.toStatus, actor: row.actor, detail: eventDetail(row.eventId) };
+  const note = toldMoveText(move);
   return {
     row,
     title: child?.title ?? row.childId,
     now: child && child.status !== row.toStatus ? child.status : undefined,
     mover: describeMover(row),
     note: note ? clip(note, CHILD_SETTLE_NOTE_MAX_CHARS) : undefined,
+    writers: note ? toldMoveWriters(move) : [],
   };
 }
 
@@ -88,6 +92,11 @@ function reasonText(parent: Pick<WorkItem, "id" | "title">, children: readonly S
 /** What changed, for a re-dispatch's prompt. */
 export function childSettleReason(parent: Pick<WorkItem, "id" | "title">, rows: readonly ChildSettleRow[]): string {
   return reasonText(parent, rows.map(settledChild));
+}
+
+/** Whose words the notes of these rows are: their private marks go with the wake, wherever it is put (FR-078). */
+export function childSettleWriters(rows: readonly ChildSettleRow[]): string[] {
+  return [...new Set(rows.flatMap((row) => settledChild(row).writers))];
 }
 
 /** The wake as the engine reads it, and the line the owner's transcript shows. */

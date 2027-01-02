@@ -2,6 +2,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Database } from "better-sqlite3";
 import { readJsonBody } from "../gateway/http-helpers.js";
+import type { BoardHost } from "../gateway/private-boards.js";
 import { json } from "../gateway/route-helpers.js";
 import type { MemoryCaller } from "./access.js";
 import type { Presenting } from "./present.js";
@@ -19,6 +20,8 @@ export interface MemoryCall {
   caller: MemoryCaller;
   access: RequestAccess;
   presenting: Presenting;
+  /** What making a personal board takes, for a first deposit. */
+  host: BoardHost;
   /** The id in the path; empty on a route that has none. */
   id: string;
   /** The body, already read whole; empty on a GET. */

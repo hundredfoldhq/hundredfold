@@ -7,7 +7,7 @@ import { registerHostNavigator } from './apps/sdk/host-bridge'
 import { lazyRoute } from './lib/lazy-route'
 import { registerRoutePrefetch } from './lib/route-prefetch'
 import { queryClient } from './lib/query-client'
-import { startKeyboardInset } from './platform'
+import { restorePressAfterDrag, startKeyboardInset } from './platform'
 import { RouteLoading } from './components/route-loading'
 import { RouteFailure } from './components/route-failure'
 import { PublicShell } from './routes/auth/public-shell'
@@ -217,8 +217,9 @@ if (import.meta.env.PROD && !nativeBridge() && 'serviceWorker' in navigator) {
   })
 }
 
-// Runs for the life of the document, so the unsubscribe is deliberately dropped.
+// Both run for the life of the document, so the unsubscribes are deliberately dropped.
 startKeyboardInset()
+restorePressAfterDrag()
 
 const rootEl = document.getElementById('root')
 if (!rootEl) throw new Error('Root element #root not found')

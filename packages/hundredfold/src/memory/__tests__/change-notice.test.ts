@@ -13,6 +13,11 @@ vi.mock("../../shared/models.js", async (original) => {
   return { ...actual, engineAvailable: () => true, getModelRegistry };
 });
 vi.mock("../../sessions/availability-registry.js", async (original) => ({ ...await original<object>(), engineInstalledWhereRun: () => true }));
+// The host's own Claude login is never asked about: a test says when preflight refuses it.
+const login = vi.hoisted(() => ({ refusal: undefined as string | undefined }));
+vi.mock("../../sessions/claude-auth-watch.js", async (original) => ({
+  ...await original<object>(), refuseClaudeLaunch: () => login.refusal, observeClaudeTurnOutcome: () => {},
+}));
 vi.mock("../../shared/claude-profile-signin.js", async (original) => ({ ...await original<object>(), verifyLocalClaudeProfile: () => undefined }));
 
 let w: MemoryWorld;
@@ -28,6 +33,7 @@ beforeAll(async () => {
 afterAll(async () => { await w?.h.close(); });
 beforeEach(() => {
   w.reset();
+  login.refusal = undefined;
   driver.move("support");
   for (const engine of Object.keys(driver.engines)) delete driver.engines[engine];
 });
@@ -76,21 +82,24 @@ describe("a resumed conversation", () => {
     expect(await next(session)).toBe(moved);
   });
 
-  it("is told memory is not available once its board goes private, and told again when it opens", async () => {
+  it("is told what its board's going private changes, and told again when it opens", async () => {
     const { session } = await started();
     privacy.makePrivate(w.h.db, "support");
-    expect(await next(session)).toBe("[Memory changed] This session now works with private content, so memory is not available to it yet.");
+    // Its own department's store, now private: it writes there and recalls it only by naming it (FR-005a), which a
+    // conversation that keeps its first section is told here or nowhere.
+    expect(await next(session)).toBe("[Memory changed] You now write to Support, because that is your department. Writes there are stored without showing "
+      + 'you what it holds. To read it, name it (store "board:support"); that marks this session private for good. You recall from Company.');
     expect(await next(session)).toBeUndefined();
     privacy.clearPrivacy(w.h.db);
-    // It last heard that there was no memory, so the way to it is said again.
-    expect(await next(session)).toContain(`[Memory changed] You now write to Support, because that is your department. You recall from Support and Company. Long-term memory is kept by the gateway`);
+    expect(await next(session)).toBe("[Memory changed] You now write to Support, because that is your department. You recall from Support and Company.");
   });
 
   it("is told when the session is marked mid-run", async () => {
     const { session } = await started();
     privacy.makePrivate(w.h.db, "vault");
     privacy.markSession(w.h.db, session, "vault");
-    expect(await next(session)).toBe("[Memory changed] This session now works with private content, so memory is not available to it yet.");
+    // It is no member of the board, so it is told where it writes and never the name.
+    expect(await next(session)).toBe("[Memory changed] You now write to a private store, because this session works with private content. You recall from Support and Company.");
     privacy.clearPrivacy(w.h.db);
   });
 
@@ -247,6 +256,38 @@ describe("a usage limit", () => {
     backOnOwn();
     const third = await hop();
     expect(notice(third.prompt)).toBeUndefined();
+  }, 30_000);
+});
+
+describe("a refused Claude login", () => {
+  const refused = (_opts: unknown, engine: string) => (engine === "claude" ? { error: "Interactive turn failed: authentication_failed", result: "", sessionId: "" } : {});
+  const ran = () => driver.runs.map((run) => [run.engine, run.opts.resumeSessionId, notice(run.opts.prompt)]);
+  beforeEach(() => { driver.engines.claude = { fallback: ["codex"] }; });
+
+  it("gives the target that takes the turn the section alone, and leaves the refused conversation owed its change", async () => {
+    const registry = await import("../../sessions/registry.js");
+    const { session } = await started("claude");
+    driver.move("platform");
+    await driver.turn(session, "carry on", refused);
+    expect(ran()).toEqual([["claude", "claude-conversation", moved], ["codex", undefined, undefined]]);
+    expect(driver.runs[1]!.opts.systemPrompt).toContain("You write to **Platform**");
+    expect(JSON.parse(told(session)!)).toHaveProperty("codex-conversation");
+
+    registry.updateSession(session, { engine: "claude", engineSessionId: "claude-conversation", transportMeta: null });
+    expect(await next(session)).toBe(moved);
+    expect(await next(session)).toBeUndefined();
+  }, 30_000);
+
+  it("tells the target the same when preflight refuses the login, without launching on it", async () => {
+    const { session } = await started("claude");
+    driver.move("platform");
+    login.refusal = "Claude is not logged in on this host";
+    await driver.turn(session, "carry on");
+    expect(ran()).toEqual([["codex", undefined, undefined]]);
+    expect(driver.runs[0]!.opts.systemPrompt).toContain("You write to **Platform**");
+
+    driver.move("vault");
+    expect(await next(session)).toContain("You now write to Vault");
   }, 30_000);
 });
 

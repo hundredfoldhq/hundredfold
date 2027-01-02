@@ -88,6 +88,14 @@ describe('host.sessions.spawn', () => {
     expect(init.method).toBe('POST')
     expect(JSON.parse(String(init.body))).toEqual({ prompt: 'draft a reply', employee: 'a-lead' })
   })
+
+  it('says an app asked, whatever the request carries', async () => {
+    fetchMock.mockResolvedValue(respond({ id: 'sess-1' }))
+
+    await host.sessions.spawn({ prompt: 'draft a reply', headers: {} } as never)
+
+    expect(new Headers(onlyRequest().init.headers).get('x-hundredfold-caller-kind')).toBe('page')
+  })
 })
 
 describe('host.employees.list', () => {

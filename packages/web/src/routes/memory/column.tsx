@@ -113,17 +113,25 @@ function Content(props: ContentProps) {
  * How the last changes went, for the entries not open beside the list: an open one says its own. A failure names its
  * entry, can be gone to and can be put aside.
  */
-export function Notices({ viewer, outcomes, open, onOpen }: { viewer: string; outcomes: readonly Outcome[]; open: string | null; onOpen: (id: string) => void }) {
+export function Notices({ viewer, quotable, outcomes, open, onOpen }: {
+  viewer: string
+  /** The stores whose entries may be quoted. */
+  quotable: ReadonlySet<string>
+  outcomes: readonly Outcome[]
+  open: string | null
+  onOpen: (id: string) => void
+}) {
+  const about = (each: Outcome | undefined) => (each?.about && (each.store === undefined || quotable.has(each.store)) ? each.about : null)
   const elsewhere = outcomes.filter((each) => each.entryId !== open)
   const done = elsewhere.findLast((each) => each.ok)
   return (
     <>
       <p className="mem-added" role="status">
-        {done?.words && done.about ? <span className="mem-failed__t">“{done.about}” </span> : null}{done?.words}
+        {done?.words && about(done) ? <span className="mem-failed__t">“{about(done)}” </span> : null}{done?.words}
       </p>
       {elsewhere.filter((each) => !each.ok).map((each) => (
         <div key={each.entryId} className="mem-failed" role="alert">
-          <p className="mem-error">{each.about ? <span className="mem-failed__t">“{each.about}” </span> : null}{each.words}</p>
+          <p className="mem-error">{about(each) ? <span className="mem-failed__t">“{about(each)}” </span> : null}{each.words}</p>
           <div className="mem-failed__a">
             <button type="button" className="mem-go" data-opens={each.entryId} onClick={() => onOpen(each.entryId)}>Open entry</button>
             <button type="button" className="mem-go" onClick={() => forget(viewer, each.entryId)}>Dismiss</button>

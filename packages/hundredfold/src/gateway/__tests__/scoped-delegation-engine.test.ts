@@ -342,3 +342,72 @@ describe("a delegate refused before its engine ever ran", () => {
     expect(again.body.error).not.toContain("send_to_session");
   });
 });
+
+describe("a keyed delegation sent again once its Todo left the caller's department", () => {
+  it("says nothing of the Todo and starts nothing", async () => {
+    const lead = registry.createSession({ engine: "claude", source: "web", sourceRef: "lead:keyed", connector: "web", employee: "lab-lead", prompt: "x" });
+    const db = (await import("../../shared/db.js")).initDb();
+    const send = () => call("/api/delegations", { employee: "lab-dev", task: "Errand that moves away", idempotencyKey: "moved" }, lead.id);
+    db.exec("CREATE TRIGGER test_no_sessions BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'no sessions'); END");
+    expect((await send()).status).toBe(500);
+    db.exec("DROP TRIGGER test_no_sessions");
+    const id = db.prepare("SELECT id FROM work_items WHERE body = 'Errand that moves away'").pluck().get() as string;
+    db.prepare("UPDATE work_items SET department = 'platform' WHERE id = ?").run(id);
+
+    const again = await send();
+
+    expect(again.status).toBe(409);
+    expect(JSON.stringify(again.body)).not.toContain(id);
+    expect(executeSessions(id)).toHaveLength(0);
+  });
+
+  it("says nothing of one that did start, whether it named the Todo or not", async () => {
+    const lead = registry.createSession({ engine: "claude", source: "web", sourceRef: "lead:started", connector: "web", employee: "lab-lead", prompt: "x" });
+    const db = (await import("../../shared/db.js")).initDb();
+    const named = workItems.createWorkItem({ title: "Named errand", source: "human", status: "backlog", assignee: "lab-lead", department: "lab" });
+    for (const body of [
+      { employee: "lab-dev", task: "Started errand that moves away", idempotencyKey: "started-moved" },
+      { employee: "lab-dev", task: BRIEF, workItemId: named.id, idempotencyKey: "named-moved" },
+    ]) {
+      const first = await call("/api/delegations", body, lead.id);
+      expect(first.status, JSON.stringify(first.body)).toBe(201);
+      const { workItemId: id, sessionId } = first.body;
+      db.prepare("UPDATE work_items SET department = 'platform', title = 'Renamed elsewhere' WHERE id = ?").run(id);
+      // The key alone: a replay that names the Todo is refused by the gate, as any Todo outside the department is.
+      const again = await call("/api/delegations", { ...body, workItemId: undefined }, lead.id);
+
+      expect(again.status, JSON.stringify(again.body)).toBe(409);
+      expect(JSON.stringify(again.body)).not.toContain("Renamed elsewhere");
+      expect(JSON.stringify(again.body)).not.toContain(sessionId);
+      expect(executeSessions(id).map((session) => session.id)).toEqual([sessionId]);
+    }
+  });
+});
+
+describe("a keyed delegation sent again once its delegate may no longer hold the Todo", () => {
+  it.each([{ intent: undefined }, { intent: "review" }])("is refused before anything is started (intent: $intent)", async ({ intent }) => {
+    const delegateName = `walled-${intent ?? "dev"}`;
+    const task = `Errand of ${delegateName}`;
+    writeDepartmentFile("walled", "name: walled\nscope: dedicated\n");
+    const file = writeEmployeeFile("walled", delegateName, { department: "walled" });
+    refreshOrg();
+    const db = (await import("../../shared/db.js")).initDb();
+    const send = () => call("/api/delegations", { employee: delegateName, task, intent, idempotencyKey: delegateName });
+    db.exec("CREATE TRIGGER test_no_sessions BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'no sessions'); END");
+    expect((await send()).status).toBe(500);
+    db.exec("DROP TRIGGER test_no_sessions");
+    const id = db.prepare("SELECT id FROM work_items WHERE body = ?").pluck().get(task) as string;
+    expect(workItems.getWorkItem(id)).toMatchObject({ department: "walled", assignee: delegateName, status: "backlog" });
+    fs.rmSync(file);
+    writeEmployeeFile("platform", delegateName, { department: "platform" });
+    refreshOrg();
+    const before = workItems.getWorkItem(id);
+
+    for (const again of [await send(), await send()]) {
+      expect(again.status, JSON.stringify(again.body)).toBe(409);
+      expect(again.body.error).toContain(`${delegateName} is not one`);
+    }
+    expect(registry.listSessions().filter((session) => session.employee === delegateName)).toHaveLength(0);
+    expect(workItems.getWorkItem(id)).toEqual(before);
+  });
+});

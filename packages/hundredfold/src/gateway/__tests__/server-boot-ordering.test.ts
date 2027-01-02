@@ -27,6 +27,13 @@ describe('gateway boot ordering', () => {
     expect(serverSource.indexOf('settleLegacyWorkflowPhaseSessions()', settle + 1)).toBe(-1);
   });
 
+  it('records the scheduled runs a restart cut off after the stale-session sweep, before a message can reach their chats', () => {
+    const record = callIndex('  recordCutOffCronFires();');
+
+    expect(record).toBeGreaterThan(callIndex('const recovered = recoverStaleSessions()'));
+    expect(record).toBeLessThan(callIndex('server.listen(port, host)'));
+  });
+
   it('defers the work-item startup reconcile past server.listen() (perf: accept requests first)', () => {
     const listen = callIndex('server.listen(port, host)');
     const reconcile = callIndex('reconcileWorkItemsOnStartup()');
@@ -56,7 +63,7 @@ describe('gateway boot ordering', () => {
     expect(serverSource.indexOf('clearAllPartialMessages()', sweep + 1)).toBe(-1);
   });
 
-  it('arms the hundredfold MCP attach gate before replaying pending web queue items', () => {
+  it('arms the hundredfold MCP attach gate before replaying pending queue items', () => {
     const listen = callIndex('server.listen(port, host)');
     const arm = callIndex('await armHundredfoldAttachGate(currentConfig.mcp');
     const replay = serverSource.indexOf('resumePendingWebQueueItems(apiContext)', arm);

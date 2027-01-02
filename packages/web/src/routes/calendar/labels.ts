@@ -1,7 +1,7 @@
 import type { AtRiskWire, RunRiskWire, BlockChangeWire, BusyKindWire, BusyWire, DeadlineStateWire, DeadlineWire, FixWire, UnplacedWhy } from "@/lib/calendar-api"
 import { cancelledWords, EVERY_DAY, heldState, OUT_OF_ORDER, setAsideWords, shouldFollow, type OrderEnd } from "@/lib/orders"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
-import { clock, clockRange, dayMonth, dayShort, dueLabel, todayIn, weekdayShort, zoned } from "./time"
+import { clock, clockRange, dayMonth, dayShort, dueDay, dueLabel, todayIn, weekdayShort, zoned } from "./time"
 
 /* The calendar's words. Every state a colour shows is also said here. */
 
@@ -83,16 +83,17 @@ function deadlineLine(item: Extract<AtRiskWire, { kind: "deadline" }>, zone: str
 /** A deadline instant from an at-risk row, which does not say whether it is a whole day: a whole day ends at
  *  midnight where the calendar is, and names the same day whoever reads it. */
 function dueText(dueAt: string, zone: string, calendarZone: string): string {
-  if (zoned(dueAt, calendarZone).minute === 0) return dayShort(zoned(Date.parse(dueAt) - 1, calendarZone).day)
+  if (zoned(dueAt, calendarZone).minute === 0) return dueDay(zoned(Date.parse(dueAt) - 1, calendarZone).day, zone)
   const at = zoned(dueAt, zone)
-  return `${dayShort(at.day)}, ${clock(at.minute)}`
+  return `${dueDay(at.day, zone)}, ${clock(at.minute)}`
 }
 
-/** `Thu 28 Jan`, with the time when one is set: a new deadline may be months off. */
+/** `Thu 28 Jan`, with the year once it is not this one and the time when one is set: a new deadline may be months off. */
 function fullDue(dueAt: string, dateOnly: boolean, zone: string): string {
   const at = zoned(dueAt, zone)
   const day = dateOnly ? dueAt.slice(0, 10) : at.day
-  const named = `${weekdayShort(day)} ${dayMonth(day)}`
+  const year = day.slice(0, 4) === todayIn(zone, Date.now()).slice(0, 4) ? "" : ` ${day.slice(0, 4)}`
+  const named = `${weekdayShort(day)} ${dayMonth(day)}${year}`
   return dateOnly ? named : `${named}, ${clock(at.minute)}`
 }
 

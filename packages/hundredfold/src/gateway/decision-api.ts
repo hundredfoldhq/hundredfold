@@ -92,7 +92,7 @@ const answer: Handler = async (req, res, { identity, id, sees, by, behind }) => 
   if (identity.kind === "unauthenticated") return json(res, { error: UNIDENTIFIED_TOOL_CALL_ERROR }, 403);
   // Any agent, verified or not, is refused: a decision is answered by a person.
   if (identity.kind !== "operator") return json(res, { error: "agents cannot answer decisions; a person does", code: "decision_agents_cannot_answer" }, 403);
-  await respond(req, res, 200, OPERATOR, (body) => answerDecision(id, { kind: "operator", sees, by: by(), behind: behind() }, body).row);
+  await respond(req, res, 200, OPERATOR, (body) => answerDecision(id, { kind: "operator", sees, by: by(), behind: behind(), namedSession: identity.namedSession }, body).row);
 };
 
 const read: Handler = async (_req, res, { identity, id, sees }) => {

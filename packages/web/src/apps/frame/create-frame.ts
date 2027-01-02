@@ -7,6 +7,8 @@ export function createAppFrame(container: HTMLElement, spec: FrameSpec, title: s
   element.setAttribute('sandbox', FRAME_SANDBOX)
   // The shell answers a microphone request from its window with a yes (linux_media.rs): a frame must not get to ask.
   element.setAttribute('allow', "clipboard-write; camera 'none'; display-capture 'none'; geolocation 'none'; microphone 'none'")
+  // The frame is same-origin by address, so by default its `document.referrer` is the dashboard's whole address.
+  element.setAttribute('referrerpolicy', 'no-referrer')
   element.setAttribute('data-app-frame', spec.appId)
   element.title = title
   element.className = 'block h-full w-full flex-1 border-0'

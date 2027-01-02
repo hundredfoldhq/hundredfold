@@ -13,7 +13,7 @@ export interface WatcherCallbacks {
   onDepartmentInstructionsChange: () => void;
 }
 
-let watchers: FSWatcher[] = [];
+let watchers: Pick<FSWatcher, "close">[] = [];
 
 /** A debounced call whose pending timer can be cancelled from outside the closure. */
 export type Debounced = (() => void) & { cancel: () => void };
@@ -118,32 +118,38 @@ function watchDepartmentInstructions(onChange: () => void, debounceMs: number): 
   return instructionsWatcher;
 }
 
+/** How often config.yaml and cron/jobs.json are stat'ed. */
+const FILE_POLL_MS = 300;
+
+/**
+ * config.yaml and cron/jobs.json are polled by path, not watched. An OS watch belongs to the
+ * file that was there when it was set, and both are replaced by rename on save: two renames
+ * close together left the watch on a file that was gone, and no later edit was seen. A stat
+ * of the path has no watch to lose.
+ */
+function watchFileByPath(file: string, name: string, onChange: () => void, debounceMs: number): Pick<FSWatcher, "close"> {
+  const changed = debounce(() => {
+    logger.info(`${name} changed, reloading...`);
+    onChange();
+  }, debounceMs);
+  const onStat = (current: fs.Stats) => {
+    // No links means no file: what was loaded stays in force until there is one to read again.
+    if (current.nlink > 0) changed();
+  };
+  fs.watchFile(file, { interval: FILE_POLL_MS }, onStat);
+  return {
+    close: async () => {
+      fs.unwatchFile(file, onStat);
+      changed.cancel();
+    },
+  };
+}
+
 export function startWatchers(callbacks: WatcherCallbacks): void {
   const DEBOUNCE_MS = 500;
 
-  const configWatcher = watch(CONFIG_PATH, {
-    ignoreInitial: true,
-    awaitWriteFinish: { stabilityThreshold: 300 },
-  });
-  configWatcher.on(
-    "change",
-    debounce(() => {
-      logger.info("config.yaml changed, reloading...");
-      callbacks.onConfigReload();
-    }, DEBOUNCE_MS),
-  );
-
-  const cronWatcher = watch(CRON_JOBS, {
-    ignoreInitial: true,
-    awaitWriteFinish: { stabilityThreshold: 300 },
-  });
-  cronWatcher.on(
-    "change",
-    debounce(() => {
-      logger.info("cron/jobs.json changed, reloading...");
-      callbacks.onCronReload();
-    }, DEBOUNCE_MS),
-  );
+  const configWatcher = watchFileByPath(CONFIG_PATH, "config.yaml", callbacks.onConfigReload, DEBOUNCE_MS);
+  const cronWatcher = watchFileByPath(CRON_JOBS, "cron/jobs.json", callbacks.onCronReload, DEBOUNCE_MS);
 
   const orgWatcher = watch(ORG_DIR, {
     ignoreInitial: true,

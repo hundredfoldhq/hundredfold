@@ -1,5 +1,6 @@
 import { logger } from "../shared/logger.js";
 import type { SteerOutcome } from "../shared/types.js";
+import { endCronAnswerForSteered } from "./cron-fire.js";
 import { completePendingQueueItem, getQueueItem } from "./queue-item-registry.js";
 
 /**
@@ -35,6 +36,7 @@ export function setSteerSettleTimeoutForTest(ms: number = STEER_SETTLE_TIMEOUT_M
 /** Remember the hand-over made for this queue row. A rejection counts as taken back. */
 export function registerSteeredDelivery(queueItemId: string, outcome: Promise<SteerOutcome>): void {
   forgetDeadRows();
+  endCronAnswerForSteered(queueItemId);
   const settled = outcome.catch(() => "withdrawn" as const);
   steered.set(queueItemId, settled);
   inFlight.set(queueItemId, settled);

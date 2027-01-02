@@ -365,39 +365,49 @@ export const BoardCard = memo(function BoardCard({
        *  heights. A member does not see what a Todo has cost, so for them it holds the priority and any dates. */}
       <div className="flex min-h-4 items-center gap-2 text-[calc(11px*var(--text-scale))]">
         <PriorityGlyph priority={priority} muted />
-        {dispatchesAt && (
-          // The Hero start chip: a clock and "Starts Mon 09:00" on the accent-soft ground. The full date and time, and who set
-          // it, are in its tooltip and its accessible name, so on a narrow card its text may truncate: the cost beside it may not.
-          <span
-            data-testid="card-dispatches"
-            role="img"
-            aria-label={`${starts}. Dispatches ${dispatches}${setByAgent ? ", set by an agent" : ""}`}
-            title={`Dispatches ${dispatches}${setByAgent ? " · set by an agent" : ""}`}
-            className="inline-flex h-5 min-w-0 items-center gap-1 whitespace-nowrap rounded-[10px] bg-[var(--accent-soft)] pl-1.5 pr-2 font-semibold text-[var(--accent-soft-foreground)]"
-          >
-            <Clock size={12} aria-hidden className="flex-none" />
-            <span aria-hidden className="min-w-0 truncate">{starts}</span>
-          </span>
-        )}
-        {/* Beside the priority. A board member's Todos are all created with auto-dispatch off and the field is not sent to
-         *  them, so for them the state is unknown and nothing is drawn. */}
-        {!ghost && !member && <AutoDispatchStateMark item={item} />}
-        {!dispatchesAt && startsLater && (
-          <span data-testid="card-starts" className="ml-auto min-w-0 truncate text-[var(--text-tertiary)]" title="Not started before this date">
-            Starts {formatTodoDate(item.startAt!, item.startDateOnly === true, zone)}
-          </span>
-        )}
-        {item.dueAt && (
-          <span className={`min-w-0 truncate ${startsLater && !dispatchesAt ? "" : "ml-auto "}${overdue ? "text-[var(--system-red)]" : "text-[var(--text-tertiary)]"}`}>
-            {dispatchesAt ? "due " : startsLater ? "· due " : ""}{formatTodoDate(item.dueAt, item.dueDateOnly === true, zone)}
-          </span>
-        )}
+        {/* The dates name their year once it is not this one, and an ellipsis must not be what hides it: two that do not fit
+         *  side by side stack, and one that does not fit alone breaks. Only a dispatch chip sends them to a line of their own. */}
+        <div className={`flex min-w-0 flex-1 items-center gap-x-2 gap-y-0.5 ${dispatchesAt ? "flex-wrap" : ""}`}>
+          {dispatchesAt && (
+            // The Hero start chip: a clock and "Starts Mon 09:00" on the accent-soft ground. The full date and time, and who set
+            // it, are in its tooltip and its accessible name, so on a narrow card its text may truncate: the cost beside it may not.
+            <span
+              data-testid="card-dispatches"
+              role="img"
+              aria-label={`${starts}. Dispatches ${dispatches}${setByAgent ? ", set by an agent" : ""}`}
+              title={`Dispatches ${dispatches}${setByAgent ? " · set by an agent" : ""}`}
+              className="inline-flex h-5 min-w-0 items-center gap-1 whitespace-nowrap rounded-[10px] bg-[var(--accent-soft)] pl-1.5 pr-2 font-semibold text-[var(--accent-soft-foreground)]"
+            >
+              <Clock size={12} aria-hidden className="flex-none" />
+              <span aria-hidden className="min-w-0 truncate">{starts}</span>
+            </span>
+          )}
+          {/* Beside the priority. A board member's Todos are all created with auto-dispatch off and the field is not sent to
+           *  them, so for them the state is unknown and nothing is drawn. */}
+          {!ghost && !member && <AutoDispatchStateMark item={item} />}
+          {((!dispatchesAt && startsLater) || item.dueAt) && (
+            <span className="flex min-w-0 grow flex-wrap justify-end gap-x-[0.25em] text-right">
+              {!dispatchesAt && startsLater && (
+                <span data-testid="card-starts" className="min-w-0 text-[var(--text-tertiary)]" title="Not started before this date">
+                  Starts {formatTodoDate(item.startAt!, item.startDateOnly === true, zone)}
+                  {/* The separator ends this date, so that a due date stacked under it does not begin with one. */}
+                  {item.dueAt && <span className="ml-1.5">{"· "}</span>}
+                </span>
+              )}
+              {item.dueAt && (
+                <span className={`min-w-0 ${overdue ? "text-[var(--system-red)]" : "text-[var(--text-tertiary)]"}`}>
+                  {dispatchesAt || startsLater ? "due " : ""}{formatTodoDate(item.dueAt, item.dueDateOnly === true, zone)}
+                </span>
+              )}
+            </span>
+          )}
+        </div>
         {/* The cost is the row's last item, pinned to the right edge. It never shrinks or wraps: the dates beside it
-         *  give way first. With no date in the row it takes the auto margin itself. */}
+         *  give way first. */}
         {showCost && (
           <span
             data-testid="card-cost"
-            className={`flex-none whitespace-nowrap tabular-nums text-[var(--text-quaternary)] ${item.dueAt || (!dispatchesAt && startsLater) ? "" : "ml-auto"}`}
+            className="flex-none whitespace-nowrap tabular-nums text-[var(--text-quaternary)]"
             style={{ fontFamily: "var(--font-code)" }}
           >
             ${spendUsd.toFixed(2)}

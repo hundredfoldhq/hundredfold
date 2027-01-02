@@ -7,7 +7,8 @@ import type { WriteOrigin } from "../work-items/origin.js";
  */
 
 export type WorkItemCaller = { origin?: WriteOrigin }
-  & ({ kind: 'operator'; session?: undefined; callerId?: undefined } | { kind: 'session'; session: Session; callerId: string });
+  /** `namedSession`: the session the gateway's token came with, unproven, for its private marks alone (`named-session.ts`). */
+  & ({ kind: 'operator'; session?: undefined; callerId?: undefined; namedSession?: string } | { kind: 'session'; session: Session; callerId: string });
 
 export function workItemActor(caller: WorkItemCaller): string {
   return caller.kind === 'session' ? `session:${caller.callerId}` : 'operator';

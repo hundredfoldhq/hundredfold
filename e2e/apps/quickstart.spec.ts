@@ -136,8 +136,14 @@ test('step 7: the rail opens and folds the panel, and the full view opens from i
 
   await page.goto('/')
   const strip = page.locator('[data-pane-tab-group]').first()
+  const appTabs = strip.getByRole('tab', { name: 'Meal prep' })
+  // The full view opened above is still a tab. An app may have several, so dragging it in adds one and shows that.
+  await expect(appTabs).toHaveCount(1)
   await item.dragTo(strip)
-  await expect(strip.locator(`[data-app-icon="${MEAL}"]`)).toBeVisible()
+  await expect(appTabs).toHaveCount(2)
+  await expect(strip.locator(`[data-app-icon="${MEAL}"]`)).toHaveCount(2)
+  await expect(strip.getByRole('tab', { name: 'Meal prep', selected: true })).toHaveCount(1)
+  await expect(fullView(page)).toContainText('Roast chicken thighs')
   await close(page)
 })
 

@@ -50,6 +50,8 @@ export interface AddCommentInput {
   parentCommentId?: string | null;
   /** The writer's session, from its verified caller identity. */
   sessionId?: string;
+  /** The session named beside the gateway's token, unproven: it authors nothing, and its private marks go with what the comment wakes (FR-078). */
+  marksOf?: string | readonly string[];
   /** The signed-in account whose request wrote the comment, from the request's verified identity. Kept apart from
    *  the comment itself (`comment-meta.ts`); a session it wakes is attributed to it. */
   userId?: string;

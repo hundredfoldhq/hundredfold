@@ -4,7 +4,7 @@ import { canReadDecision, operatorMay, sessionVisibility } from "../calendar/pri
 import { deliveryRefused, reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
 import { personSlots } from "../calendar/privacy/readable.js";
-import { recordMarks } from "../calendar/privacy/marks.js";
+import { inheritMarks, recordMarks } from "../calendar/privacy/marks.js";
 import { privateNoticePrefix } from "../calendar/privacy/notice.js";
 import { canReadSession } from "../calendar/privacy/session-access.js";
 import { boardsOfTodos } from "../calendar/privacy/todo-boards.js";
@@ -141,7 +141,7 @@ type NewDecision = Parameters<typeof insertDecision>[1];
 
 /** The decision's comment on the Todo: the plain-text rendering, written as the asker, so the thread reads it as any comment. */
 function commentTodoDecision(item: WorkItem, asker: Session, base: NewDecision) {
-  const stub: DecisionRow = { ...base, state: "open", answerOption: null, answerText: null, answeredBy: null, answerSurface: null, answeredAt: null, answeredBehind: null, deliveredTo: null, withdrawnReason: null, withdrawnAt: null, version: 1 };
+  const stub: DecisionRow = { ...base, state: "open", answerOption: null, answerText: null, answeredBy: null, answerSurface: null, answeredAt: null, answeredBehind: null, answeredMarksOf: null, deliveredTo: null, withdrawnReason: null, withdrawnAt: null, version: 1 };
   return addCommentSilently({
     workItemId: item.id,
     body: decisionFallbackText(textViewOf(stub)),
@@ -279,7 +279,8 @@ export type SeesDecision = (decision: DecisionRow) => boolean;
 /** A member's right to answer is their own route's to settle before it comes here (`accounts/member-decisions.ts`). */
 export type DecisionAnswerCaller =
   /** `by` is who is answering, which a person's own employee judges: its question is answered by its person alone (call C83). */
-  | { kind: "operator"; sees: SeesDecision; by?: Starter; /** The person who is answering, as `session_people` keeps them (call C85); unknown when it is not said. */ behind?: Behind }
+  | { kind: "operator"; sees: SeesDecision; by?: Starter; /** The person who is answering, as `session_people` keeps them (call C85); unknown when it is not said. */ behind?: Behind;
+      /** The session the gateway's token came with, whose private marks go with the answer it gives. */ namedSession?: string }
   | { kind: "member"; userId: string };
 
 /** An answer whose giver was not said is `unknown`, which counts as somebody else: a way that forgets to say fails shut. */
@@ -417,6 +418,23 @@ function starterOfRecordedAnswer(row: DecisionRow): Starter {
   return { kind: "behind", tokens: behindRecordedAnswer(row) };
 }
 
+/** The session whose private marks go with the answer this caller gives. */
+const marksOfAnswer = (caller: DecisionAnswerCaller): string | undefined => (caller.kind === "operator" ? caller.namedSession : undefined);
+
+/** The sessions whose words the message of a recorded answer holds: the asker, whose question it repeats, and whoever is named as having answered. */
+const writersOf = (row: DecisionRow): string[] => [row.askerSessionId, ...(row.answeredMarksOf ? [row.answeredMarksOf] : [])];
+
+/**
+ * The chats an answer is written in take the marks of the sessions whose words they then hold (FR-078): the asker's card
+ * those of the session that gave it, and another session told those of both.
+ */
+function markAnswerGiven(db: Database, answered: DecisionRow, asker: Session | undefined, target: Session | undefined): void {
+  const from = answered.answeredMarksOf;
+  if (from && asker && asker.id !== from) inheritMarks(db, from, asker.id);
+  if (!target) return;
+  for (const writer of writersOf(answered)) if (writer !== target.id) inheritMarks(db, writer, target.id);
+}
+
 /** The whole of an answer, run in one transaction. */
 function recordAnswer(db: Database, id: string, caller: DecisionAnswerCaller, answer: ParsedAnswer): AnswerTxn {
   const row = openDecisionFor(db, id, caller);
@@ -428,12 +446,13 @@ function recordAnswer(db: Database, id: string, caller: DecisionAnswerCaller, an
   const gone = askerIsGone(row, asker);
   const { target, wakeOwner, deliveredTo } = answerGoesTo(caller, item, answerTarget(row, item, gone, asker));
   const by = answererOf(caller);
-  if (!markAnswered(db, { id, version: row.version, option: answer.option, text: answer.text, by, behind: answererBehind(caller), surface: answer.surface, at: new Date().toISOString(), deliveredTo })) {
+  if (!markAnswered(db, { id, version: row.version, option: answer.option, text: answer.text, by, behind: answererBehind(caller), marksOf: marksOfAnswer(caller), surface: answer.surface, at: new Date().toISOString(), deliveredTo })) {
     throw resolvedRefusal(getDecision(db, id)!);
   }
   if (item) transition(item.id, "executing", by, { decision: id, detail: { decision: id, answeredBy: by, surface: answer.surface } });
   const answered = getDecision(db, id)!;
   assertCardCarries(db, answered);
+  markAnswerGiven(db, answered, asker, target);
   if (!target) return { row: answered, wakeOwner };
   const ownerNote = gone && item ? `You own ${item.id}; its asker session is gone.` : undefined;
   return { row: answered, claimedDeliveryId: claimAnswer(db, answered, target, { surface: answer.surface, ownerNote, behind: answererBehind(caller) }) };
@@ -507,6 +526,7 @@ export function deliverAnswerToOwner(context: ApiContext, row: DecisionRow, by: 
     message: answerDeliveryMessage(view, row.id, row.answerSurface, view.answeredBy, ownerNote),
     displayMessage: `Decision answered: ${answerPhrase(view)}`,
     reachRunningTurn: true as const,
+    wordsOf: writersOf(row),
     by,
     behind: saidOrUnknown(behind),
   };

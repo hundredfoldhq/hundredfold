@@ -16,8 +16,8 @@ const hoisted = vi.hoisted(() => ({
   /** what the cost read prints, or null for a read that fails */
   messages: null as string | null,
   spawns: [] as { bin: string; args: string[]; env: Record<string, string | undefined> }[],
-  /** how long the cost read takes to answer */
-  readDelayMs: 0,
+  /** when set, the cost read answers only once this resolves: a test holds the read open for as long as it needs */
+  readGate: null as Promise<void> | null,
   reads: [] as { bin: string; args: string[]; env: Record<string, string | undefined>; cwd: unknown }[],
   ssh: [] as { destination: string; args: string[] }[],
   sshStdout: null as string | null,
@@ -53,7 +53,9 @@ vi.mock("node:child_process", () => ({
   }),
   execFile: vi.fn((bin: string, args: string[], opts: { env?: Record<string, string>; cwd?: unknown }, cb: (err: Error | null, stdout: string) => void) => {
     hoisted.reads.push({ bin, args, env: { ...(opts.env ?? {}) }, cwd: opts.cwd });
-    setTimeout(() => (hoisted.messages === null ? cb(new Error("boom"), "") : cb(null, hoisted.messages)), hoisted.readDelayMs);
+    const answer = () => (hoisted.messages === null ? cb(new Error("boom"), "") : cb(null, hoisted.messages));
+    if (hoisted.readGate) void hoisted.readGate.then(answer);
+    else setTimeout(answer, 0);
     return { stdin: { end: () => {} } };
   }),
 }));
@@ -138,7 +140,7 @@ beforeEach(() => {
   hoisted.events = PLAIN_TURN;
   hoisted.messages = listing(message(FIRST, 0.00405), message("msg_0001", 0.5));
   hoisted.spawns = [];
-  hoisted.readDelayMs = 0;
+  hoisted.readGate = null;
   hoisted.reads = [];
   hoisted.ssh = [];
   hoisted.sshStdout = null;
@@ -217,12 +219,14 @@ describe("opencode 2.x `run` turn cost", () => {
   });
 
   it("answers with the finished turn when a stop lands while its cost is being read", async () => {
-    hoisted.readDelayMs = 80;
+    let answerRead = () => {};
+    hoisted.readGate = new Promise<void>((resolve) => { answerRead = resolve; });
     const eng = engine();
     const running = eng.run(opts());
-    await new Promise((r) => setTimeout(r, 30));
-    expect(hoisted.reads).toHaveLength(1);
+    // The read starts once the answer is in and is then held open, so the stop below lands inside it.
+    await vi.waitFor(() => expect(hoisted.reads).toHaveLength(1), { timeout: 10_000 });
     eng.kill("sess-1", "Interrupted");
+    answerRead();
     const result = await running;
     expect(result.error).toBeUndefined();
     expect(result.result).toBe("pong");
@@ -232,10 +236,12 @@ describe("opencode 2.x `run` turn cost", () => {
   it("reads a remote turn's cost only once the remote process is known to be gone", async () => {
     let released = () => {};
     const gone = new Promise<void>((resolve) => { released = resolve; });
-    vi.spyOn(RemoteKills.prototype, "beforeSettle").mockImplementation(() => gone);
+    const settling = vi.fn(() => gone);
+    vi.spyOn(RemoteKills.prototype, "beforeSettle").mockImplementation(settling);
     hoisted.sshStdout = listing(message(FIRST, 0.00405));
     const running = engine().run(opts({ remoteHost: "build-box", remoteUser: "builder", remoteCwd: "/srv/agents/proj" }));
-    await new Promise((r) => setTimeout(r, 40));
+    // The turn has reached its settle and is held there until the remote process is gone: only then may it read.
+    await vi.waitFor(() => expect(settling).toHaveBeenCalledTimes(1), { timeout: 10_000 });
     expect(hoisted.ssh).toEqual([]);
     released();
     const result = await running;

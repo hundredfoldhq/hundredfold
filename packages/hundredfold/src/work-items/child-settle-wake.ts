@@ -1,3 +1,5 @@
+import { inheritMarks } from "../calendar/privacy/marks.js";
+import { boardsOfTodos } from "../calendar/privacy/todo-boards.js";
 import { NOBODY_BEHIND } from "../calendar/privacy/session-people.js";
 import type { Database as DatabaseType } from "better-sqlite3";
 import { initDb } from "../shared/db.js";
@@ -22,7 +24,7 @@ import {
   type ChildSettleRow,
 } from "./child-settles.js";
 import { detachedSourceFor, detachedTodoSourceFor, noteSuppressed } from "../sessions/detachments.js";
-import { childSettlePayload, childSettleReason, settleMoverEmployee } from "./child-settle-message.js";
+import { childSettlePayload, childSettleReason, childSettleWriters, settleMoverEmployee } from "./child-settle-message.js";
 
 /**
  * Waking a parent Todo's owner when a child Todo settles, whoever started the
@@ -43,8 +45,8 @@ export const CHILD_SETTLE_SWEEP_MS = 60_000;
 export interface ChildSettleWakeDeps {
   /** Whether `name` is an employee in the org: not the operator, not empty. */
   isEmployee(name: string): boolean;
-  /** Restart the parent's work through the Todo Dispatcher. */
-  redispatch(parentId: string, reason: string): AvailabilityRearmResult;
+  /** Restart the parent's work through the Todo Dispatcher; `wordsOf` are the sessions whose words `reason` holds. */
+  redispatch(parentId: string, reason: string, wordsOf: readonly string[]): AvailabilityRearmResult;
   now?: () => number;
 }
 
@@ -119,11 +121,11 @@ type FlushAfterCommit =
   | { kind: "release"; target: Session }
   | { kind: "none" };
 
-/** The wake for these rows, claimed in the outbox. `accepted` when the same rows
+/** The wake for these rows, claimed in the outbox and, in the caller's transaction, marked for whoever wrote their notes. `accepted` when the same rows
  *  were already claimed and taken, so there is nothing left to deliver; `refused` when the
  *  session detached from the Todo before the claim, so nothing is delivered and nobody is woken. */
-function claimWake(parent: WorkItem, target: Session, rows: readonly ChildSettleRow[]): { id: string; accepted: boolean; refused: boolean } {
-  const { delivery } = claimSessionDelivery({
+function claimWake(db: DatabaseType, parent: WorkItem, target: Session, rows: readonly ChildSettleRow[]): { id: string; accepted: boolean; refused: boolean } {
+  const { delivery, claimed } = claimSessionDelivery({
     targetSessionId: target.id,
     sourceKind: "work-item",
     sourceId: parent.id,
@@ -135,6 +137,9 @@ function claimWake(parent: WorkItem, target: Session, rows: readonly ChildSettle
     behind: NOBODY_BEHIND,
     payload: childSettlePayload(parent, rows),
   });
+  if (claimed) {
+    for (const writer of childSettleWriters(rows)) if (writer !== target.id) inheritMarks(db, writer, target.id);
+  }
   return { id: delivery.id, accepted: delivery.status === "accepted", refused: isTodoDetachedRefusal(delivery) };
 }
 
@@ -166,6 +171,17 @@ function withoutDetachedRows(db: DatabaseType, parent: WorkItem, owner: string, 
   return live;
 }
 
+/**
+ * The rows whose child is still on the parent's board, or on an open one; the rest are closed and told to nobody
+ * (FR-073). A child can move to a private board between settling and the flush, and its title is read at the flush.
+ */
+function withoutHiddenRows(db: DatabaseType, parent: WorkItem, rows: ChildSettleRow[]): ChildSettleRow[] {
+  const held = boardsOfTodos(db, [parent.id]);
+  const hidden = rows.filter((row) => boardsOfTodos(db, [row.childId]).some((board) => !held.includes(board)));
+  markChildSettles(db, ids(hidden), "recorded");
+  return rows.filter((row) => !hidden.includes(row));
+}
+
 /** One parent's rows decided and marked, inside one transaction. */
 function decideFlush(db: DatabaseType, parentId: string, isEmployee: (name: string) => boolean): FlushAfterCommit {
   const rows = pendingChildSettles(parentId, db);
@@ -181,7 +197,7 @@ function decideFlush(db: DatabaseType, parentId: string, isEmployee: (name: stri
   const told = rows.filter((row) => !own.includes(row));
   if (told.length === 0) return { kind: "none" };
   const target = parentOwnerSession(parent, owner);
-  const live = withoutDetachedRows(db, parent, owner, target, told);
+  const live = withoutHiddenRows(db, parent, withoutDetachedRows(db, parent, owner, target, told));
   if (live.length === 0) return target ? { kind: "release", target } : { kind: "none" };
   if (!target) return withoutOwnerSession(db, parent, live);
   const deduped = live.filter((row) => reportsToTarget(row, target));
@@ -193,7 +209,7 @@ function decideFlush(db: DatabaseType, parentId: string, isEmployee: (name: stri
 
 /** Claim the wake for these rows and mark them. A session that detached from the Todo before the claim is told nothing. */
 function wakeTarget(db: DatabaseType, parent: WorkItem, target: Session, rows: ChildSettleRow[]): FlushAfterCommit {
-  const claim = claimWake(parent, target, rows);
+  const claim = claimWake(db, parent, target, rows);
   if (claim.refused) {
     markChildSettles(db, ids(rows), "detached");
     return { kind: "none" };
@@ -211,7 +227,7 @@ function deliverWake(parentId: string, target: Session, deliveryId: string): voi
 function redispatchParent(parent: WorkItem, rows: ChildSettleRow[], deps: ChildSettleWakeDeps): void {
   let result: AvailabilityRearmResult;
   try {
-    result = deps.redispatch(parent.id, childSettleReason(parent, rows));
+    result = deps.redispatch(parent.id, childSettleReason(parent, rows), childSettleWriters(rows));
   } catch (error) {
     // Put the rows back so the sweep tries again, rather than losing the wake.
     // An unexpected throw is rare and the sweep retries each minute with no cap;
@@ -236,6 +252,7 @@ function commentOnParent(parent: WorkItem, rows: ChildSettleRow[], why: string):
       workItemId: parent.id,
       author: "child-settle-wake",
       authorKind: "system",
+      marksOf: childSettleWriters(rows),
       body: `${childSettleReason(parent, rows)}\n\n${why} Whoever resumes this Todo should read the children above first.`,
       idempotencyKey: `child-settles:${parent.id}:${rows[0]!.id}-${rows[rows.length - 1]!.id}`,
     });

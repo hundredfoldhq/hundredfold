@@ -4,7 +4,7 @@ import { getFile, type FileMeta } from "../../sessions/file-registry.js";
 import { chatsOfFile, chatsOfFiles, chatsOfPath } from "../../sessions/file-chats.js";
 import { getSession } from "../../sessions/registry.js";
 import { initDb } from "../../shared/db.js";
-import type { Visibility } from "./readable.js";
+import { markedReader, type Visibility } from "./readable.js";
 import { closedOwnerOf, closedRunSessions } from "./run-sessions.js";
 import { canReadSession, hiddenSessionIds } from "./session-access.js";
 import { privateBoardsCarried } from "./detect.js";
@@ -76,13 +76,13 @@ export class FileAccess {
    * A person who gives a file away means to, and marks nothing.
    */
   markGiven(fileIds: unknown, to: string): void {
-    const { reader } = this.visibility;
-    if (reader.kind !== "session" || !Array.isArray(fileIds) || !this.visibility.active) return;
+    const by = markedReader(this.visibility.reader);
+    if (by === undefined || !Array.isArray(fileIds) || !this.visibility.active) return;
     const files = fileIds.flatMap((id) => (typeof id === "string" ? this.find(id) ?? [] : []));
     const boards = [...new Set(files.flatMap((file) => privateBoardsOf(chatsOfFile(initDb(), file))))].filter((board) => this.visibility.canReadBoard(board));
     if (boards.length === 0) return;
-    recordMarks(initDb(), reader.sessionId, boards);
-    inheritMarks(initDb(), reader.sessionId, to);
+    recordMarks(initDb(), by, boards);
+    inheritMarks(initDb(), by, to);
   }
 
   /** Whether a path on this machine may be read, by its name and by where it leads. One outside the store is not judged here. */

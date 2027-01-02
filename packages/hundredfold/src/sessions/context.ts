@@ -4,6 +4,7 @@ import type { Employee, HundredfoldConfig, OrgHierarchy, OrgNode } from "../shar
 import { HUNDREDFOLD_HOME, ORG_DIR, CRON_JOBS, DOCS_DIR } from "../shared/paths.js";
 import { engineAvailable, isKnownEngine } from "../shared/models.js";
 import { gatewayBaseUrl } from "../gateway/gateway-info.js";
+import { CALLER_SESSION_CAPABILITY_HEADER, CALLER_SESSION_HEADER } from "../mcp/identity.js";
 import { hasControlBytes } from "../shared/sanitize.js";
 import {
   buildRosterUnavailableSection,
@@ -872,6 +873,12 @@ function buildKnowledgeContextUncached(): string | null {
   return lines.join("\n");
 }
 
+/**
+ * What a call made from inside a session sends: the token that lets it in, then the session's id and the gateway's proof of
+ * it, without which the gateway takes the call for the operator's and keeps nothing of it to who may read this chat.
+ */
+const SESSION_CALL_HEADERS = `-H "Authorization: Bearer $HUNDREDFOLD_GATEWAY_TOKEN" -H "${CALLER_SESSION_HEADER}: $HUNDREDFOLD_SESSION_ID" -H "${CALLER_SESSION_CAPABILITY_HEADER}: $HUNDREDFOLD_SESSION_CAPABILITY"`;
+
 function buildConnectorContext(connectors: string[], gatewayUrl: string, hundredfoldMcpAttached?: boolean): string {
   if (hundredfoldMcpAttached) {
     return [
@@ -881,7 +888,7 @@ function buildConnectorContext(connectors: string[], gatewayUrl: string, hundred
   }
   return [
     `## Available connectors: ${connectors.join(", ")}`,
-    `Send a message: \`curl -X POST ${gatewayUrl}/api/connectors/<id>/send -H "Authorization: Bearer $HUNDREDFOLD_GATEWAY_TOKEN" -H 'Content-Type: application/json' -d '{"channel":"CHANNEL_ID","text":"message"}'\` (add \`"thread":"THREAD_TS"\` for a threaded reply).`,
+    `Send a message: \`curl -X POST ${gatewayUrl}/api/connectors/<id>/send ${SESSION_CALL_HEADERS} -H 'Content-Type: application/json' -d '{"channel":"CHANNEL_ID","text":"message"}'\` (add \`"thread":"THREAD_TS"\` for a threaded reply).`,
     `Channel IDs are in \`~/.hundredfold/config.yaml\`. You may send proactively (completed tasks, errors, status updates). Details: CLAUDE.md / AGENTS.md.`,
   ].join("\n");
 }
@@ -941,9 +948,9 @@ function buildApiReference(
     ].join("\n");
   }
   const authLine =
-    `Privileged endpoints (everything below) require auth: add \`-H "Authorization: Bearer $HUNDREDFOLD_GATEWAY_TOKEN"\`. \`$HUNDREDFOLD_GATEWAY_TOKEN\`, \`$HUNDREDFOLD_GATEWAY_URL\` (base URL), and \`$HUNDREDFOLD_SESSION_ID\` are already exported in your environment — use them directly. For privileged calls made from inside this session, also add \`-H "X-Hundredfold-Session-Id: $HUNDREDFOLD_SESSION_ID"\` so restart/interrupt accounting can identify this turn. (The web UI authenticates via cookie instead.)`;
+    `Every call you make to the gateway (everything below) says which session it comes from: send \`${SESSION_CALL_HEADERS}\`. All four variables, \`$HUNDREDFOLD_GATEWAY_URL\` (base URL) among them, are already exported in your environment — use them directly, and never leave the session headers out: they keep what you store, push or send to the people who may read this chat. Changes to the gateway itself (its configuration, its cron jobs) are the operator's and are refused to a session. When you restart the gateway, also add \`-H "X-Hundredfold-Session-Id: $HUNDREDFOLD_SESSION_ID"\` so that it can tell which turn asked. (The web UI authenticates via cookie instead.)`;
   const attachmentsLine =
-    `- Push a file/image into this chat (web view): \`curl -X POST "$HUNDREDFOLD_GATEWAY_URL"/api/sessions/<your-session-id>/attachments -H "Authorization: Bearer $HUNDREDFOLD_GATEWAY_TOKEN" -H 'Content-Type: application/json' -d '{"path":"/abs/path","text":"caption"}'\``;
+    `- Push a file/image into this chat (web view): \`curl -X POST "$HUNDREDFOLD_GATEWAY_URL"/api/sessions/<your-session-id>/attachments ${SESSION_CALL_HEADERS} -F "file=@/abs/path" -F "text=caption"\``;
   if (!employee) {
     return `${header}\n${authLine}\nThe full endpoint reference is in CLAUDE.md / AGENTS.md (auto-loaded). Substitute the base URL above.\n${attachmentsLine}`;
   }
@@ -952,9 +959,9 @@ function buildApiReference(
     return [
       header,
       authLine,
-      `- Delegate to another agent: \`curl -X POST "$HUNDREDFOLD_GATEWAY_URL"/api/sessions -H "Authorization: Bearer $HUNDREDFOLD_GATEWAY_TOKEN" -H 'Content-Type: application/json' -d '{"prompt":"...","employee":"...","parentSessionId":"<your-id>"}'\``,
-      `- Follow up on a child session: \`POST "$HUNDREDFOLD_GATEWAY_URL/api/sessions/:id/message"\` with \`{message}\` (same auth header)`,
-      `- Read a child's latest replies: \`GET "$HUNDREDFOLD_GATEWAY_URL/api/sessions/:id?last=N"\` (same auth header)`,
+      `- Delegate to another agent: \`curl -X POST "$HUNDREDFOLD_GATEWAY_URL"/api/sessions ${SESSION_CALL_HEADERS} -H 'Content-Type: application/json' -d '{"prompt":"...","employee":"...","parentSessionId":"<your-id>"}'\``,
+      `- Follow up on a child session: \`POST "$HUNDREDFOLD_GATEWAY_URL/api/sessions/:id/message"\` with \`{message}\` (same headers)`,
+      `- Read a child's latest replies: \`GET "$HUNDREDFOLD_GATEWAY_URL/api/sessions/:id?last=N"\` (same headers)`,
       `- Valid \`employee\` values are the slugs in your chain of command, \`GET "$HUNDREDFOLD_GATEWAY_URL/api/org"\`, or \`ls ${ORG_DIR}/\``,
       `- Non-MCP org maintenance: editing YAML in \`~/.hundredfold/org/\` is available for hand-editing roster files when needed.`,
       attachmentsLine,

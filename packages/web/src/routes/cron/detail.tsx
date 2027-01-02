@@ -1,4 +1,4 @@
-import { useMemo } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
 import { useQuery } from "@tanstack/react-query"
 import { api } from "@/lib/api"
@@ -64,16 +64,17 @@ function OverviewRow({ label, children }: { label: string; children: React.React
 }
 
 /** An Overview row for one of the job's yes-or-no settings, saying why when a save fails. */
-function SwitchRow({ label, text, testId, checked, save }: {
+function SwitchRow({ label, text, testId, checked, save, onChange = (value) => save.mutate(value) }: {
   label: string
   text: string
   testId: string
   checked: boolean
   save: ReturnType<typeof useJobSwitch>
+  onChange?: (value: boolean) => void
 }) {
   return (
     <OverviewRow label={label}>
-      <ToggleSwitch checked={checked} onChange={(value) => save.mutate(value)} label={text} />
+      <ToggleSwitch checked={checked} onChange={onChange} label={text} />
       <span data-testid={testId}>{text}</span>
       {save.isError && (
         <InlineMessage level="error" size="caption" as="span">
@@ -82,6 +83,29 @@ function SwitchRow({ label, text, testId, checked, save }: {
       )}
     </OverviewRow>
   )
+}
+
+type SaveSwitch = (value: boolean, callbacks: { onSuccess?: () => void; onError?: (error: Error) => void }) => void
+
+/** Why the last enable or disable was refused. It stays until the switch is pressed again, or until a save of the Todo
+ *  switch that was pressed with it on screen goes through. */
+function useToggleRefusal(saveEnabled: SaveSwitch, saveTodo: SaveSwitch) {
+  // An object per refusal, so that a save takes away the one it was pressed under and no later one with the same words.
+  const [refusal, setRefusal] = useState<{ why: string } | null>(null)
+  // The switch stays in the title bar however far down the page is, so a refusal is brought into view.
+  const refusalRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (refusal) refusalRef.current?.scrollIntoView?.({ block: "nearest" })
+  }, [refusal])
+  const onToggle = (enabled: boolean) => {
+    setRefusal(null)
+    saveEnabled(enabled, { onError: (error) => setRefusal({ why: error.message || "Couldn't change it" }) })
+  }
+  const onKeepTodo = (keep: boolean) => {
+    const shown = refusal
+    saveTodo(keep, { onSuccess: () => setRefusal((latest) => (latest === shown ? null : latest)) })
+  }
+  return { refusal, refusalRef, onToggle, onKeepTodo }
 }
 
 export default function CronDetailPage() {
@@ -118,6 +142,8 @@ export default function CronDetailPage() {
   // "Run late if a scheduled time is missed": off unless the job says `runIfMissed: true`.
   const runIfMissed = useJobSwitch(id, "runIfMissed")
 
+  const { refusal, refusalRef, onToggle, onKeepTodo } = useToggleRefusal(toggle.mutate, keepTodo.mutate)
+
   const { trigger, triggered } = useTriggerCronJob(id)
 
   const next = useMemo(
@@ -138,7 +164,7 @@ export default function CronDetailPage() {
             triggerPending={trigger.isPending}
             triggered={triggered}
             onRun={() => trigger.mutate()}
-            onToggle={(v) => toggle.mutate(v)}
+            onToggle={onToggle}
           />
         }
       >
@@ -163,7 +189,11 @@ export default function CronDetailPage() {
             </Banner>
           ) : job ? (
             <>
-
+              {refusal && (
+                <InlineMessage ref={refusalRef} level="error" className="mt-4 scroll-mt-24 px-2">
+                  {refusal.why}
+                </InlineMessage>
+              )}
               {trigger.isError && (
                 <Banner level="error" className="mt-4">
                   {trigger.error instanceof Error ? trigger.error.message : "Couldn't trigger the job"}
@@ -216,6 +246,7 @@ export default function CronDetailPage() {
                       text="Keep a Todo for each run"
                       testId="cron-keep-todo-text"
                       checked={job.todo !== false && !job.problem?.includes("todo must")}
+                      onChange={onKeepTodo}
                       save={keepTodo}
                     />
                   )}

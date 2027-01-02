@@ -15,7 +15,6 @@ let sockets: (BrokerSocket & { path: string; closed: boolean })[]
 let verbs: unknown[][]
 let focused: boolean
 let activated: boolean
-let underPointer: boolean
 let opens: number
 let navigations: number
 let deps: BrokerDeps
@@ -36,7 +35,6 @@ beforeEach(() => {
   verbs = []
   focused = true
   activated = true
-  underPointer = true
   opens = 1
   navigations = 100
   const host = {
@@ -64,13 +62,11 @@ beforeEach(() => {
     openExternal: vi.fn(),
     gatewayOrigin: () => 'http://127.0.0.1:8123',
     focused: () => focused,
-    underPointer: () => underPointer,
     claimOpen: () => opens-- > 0,
     claimNavigation: () => navigations-- > 0,
     claimKey,
     activated: () => activated,
     pressKey: vi.fn(),
-    pointerDown: vi.fn(),
     store: vi.fn(),
     onLoaded: vi.fn(),
     onDone: vi.fn(),
@@ -233,16 +229,6 @@ describe('the broker of an app frame', () => {
     expect(deps.openExternal).toHaveBeenCalledTimes(2)
   })
 
-  it('passes on a press only from the frame under the pointer', () => {
-    const b = broker()
-    underPointer = false
-    b.receive({ type: 'pointer' })
-    expect(deps.pointerDown).not.toHaveBeenCalled()
-    underPointer = true
-    b.receive({ type: 'pointer' })
-    expect(deps.pointerDown).toHaveBeenCalledTimes(1)
-  })
-
   it('reads a file of the app’s own assets', async () => {
     broker().receive({ type: 'asset', id: 1, path: 'images/a%20b.png?v=2' })
     await settle()
@@ -300,8 +286,11 @@ describe('the broker of an app frame', () => {
   it('opens a web link only for a click in the focused frame', () => {
     const b = broker()
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    vi.useFakeTimers()
     focused = false
     b.receive({ type: 'open', url: 'https://example.com/' })
+    vi.runAllTimers()
+    vi.useRealTimers()
     focused = true
     activated = false
     b.receive({ type: 'open', url: 'https://example.com/' })
@@ -312,13 +301,27 @@ describe('the broker of an app frame', () => {
     expect(deps.openExternal).toHaveBeenCalledWith('https://example.com/a')
   })
 
+  it('opens a link whose press is heard of only after it', () => {
+    vi.useFakeTimers()
+    focused = false
+    broker().receive({ type: 'open', url: 'https://example.com/a' })
+    expect(deps.openExternal).not.toHaveBeenCalled()
+    focused = true
+    vi.runAllTimers()
+    vi.useRealTimers()
+    expect(deps.openExternal).toHaveBeenCalledExactlyOnceWith('https://example.com/a')
+  })
+
   it('presses only held keys, and only for the focused frame', () => {
     const b = broker()
     const press = (key: string, more: object = {}) => b.receive({ type: 'key', key, code: '', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...more })
     for (const key of ['Backspace', 'Delete', 'Enter', 'n', 'c']) press(key)
     for (const key of ['Backspace', 'Delete', 'Enter']) press(key, { ctrlKey: true })
+    vi.useFakeTimers()
     focused = false
     press('p', { ctrlKey: true })
+    vi.runAllTimers()
+    vi.useRealTimers()
     expect(deps.pressKey).not.toHaveBeenCalled()
     focused = true
     press('p', { ctrlKey: true })

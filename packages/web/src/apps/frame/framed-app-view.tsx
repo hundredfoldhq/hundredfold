@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
 import { fetchAppSource } from '../loader'
 import { Notice, type AppPart } from '../view-parts'
 import { createAppFrame } from './create-frame'
@@ -33,6 +34,7 @@ function useAppSource(appId: string, build: string | undefined): Source | null {
 const STOPPED: Record<StopReason, { title: (name: string) => string; text: string }> = {
   keyboard: { title: (name) => `${name} was stopped`, text: 'It kept taking the keyboard. Open it again to restart it.' },
   exposed: { title: (name) => `${name} can\u2019t run in this app`, text: 'This version of the app can\u2019t keep it apart from your sign-in. Open it in a browser instead.' },
+  late: { title: (name) => `${name} could not load`, text: 'Its page did not come.' },
 }
 
 function Frame({ appId, part, path, name, source }: { appId: string; part: AppPart; path: string; name: string; source: string }) {
@@ -41,6 +43,11 @@ function Frame({ appId, part, path, name, source }: { appId: string; part: AppPa
   const latestPath = useRef(path)
   latestPath.current = path
   const [stopped, setStopped] = useState<StopReason | null>(null)
+  const [tries, setTries] = useState(0)
+  const tryAgain = () => {
+    setStopped(null)
+    setTries(tries + 1)
+  }
 
   useEffect(() => {
     if (!container.current) return
@@ -51,8 +58,8 @@ function Frame({ appId, part, path, name, source }: { appId: string; part: AppPa
       mounted.current = null
       frame.dispose()
     }
-    // A new source, part or app is a new frame. The path is sent to the one there is.
-  }, [appId, part, name, source])
+    // A new source, part, app or try is a new frame. The path is sent to the one there is.
+  }, [appId, part, name, source, tries])
 
   useEffect(() => mounted.current?.setPath(path), [path])
 
@@ -61,6 +68,7 @@ function Frame({ appId, part, path, name, source }: { appId: string; part: AppPa
       {stopped && (
         <Notice testId="app-stopped" tone="error" title={STOPPED[stopped].title(name)}>
           {STOPPED[stopped].text}
+          {stopped === 'late' && <div className="mt-3"><Button variant="secondary" onClick={tryAgain}>Try again</Button></div>}
         </Notice>
       )}
       <div ref={container} className="flex min-h-0 w-full flex-1 flex-col" data-testid="app-frame" hidden={stopped !== null} />

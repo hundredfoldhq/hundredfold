@@ -413,6 +413,23 @@ describe("what it starts and delegates: judged as the start it ends in", () => {
     expect([third.status, third.body.sessionId], third.text).toEqual([200, first.body.sessionId]);
   });
 
+  it("starts no second session for a keyed delegation whose session was detached from its Todo", async () => {
+    const planner = heldSession(cleo, PLANNER);
+    const delegate = () => as(planner, "POST", "/api/delegations", { task: "Detached since", employee: SCRIBE, idempotencyKey: "delegate-then-detach" });
+    const first = await delegate();
+    expect(first.status, first.text).toBe(201);
+    const { workItemId, sessionId } = first.body as { workItemId: string; sessionId: string };
+    const { detachSessionFromTodo } = await import("../../work-items/todo-detachments.js");
+    expect(detachSessionFromTodo({ todoId: workItemId, sessionId, by: "operator" })).toMatchObject({ ok: true });
+    // Back where it was made, as though never started.
+    h.db.prepare("UPDATE work_items SET status = 'backlog' WHERE id = ?").run(workItemId);
+    const count = () => h.db.prepare("SELECT COUNT(*) FROM sessions").pluck().get();
+    const before = count();
+    const again = await delegate();
+    expect([again.status, again.body.workItemId, again.body.sessionId], again.text).toEqual([200, workItemId, sessionId]);
+    expect(count()).toBe(before);
+  });
+
   it("is told what became of a member's start and no session id", async () => {
     const todo = await givenTo(SCRIBE, "Start me");
     const started = await h.as(cleo, "POST", `/api/member/todos/${todo}/start`, {});

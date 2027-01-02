@@ -20,6 +20,7 @@ import { initDb } from "../shared/db.js";
 import type { Behind } from "../calendar/privacy/session-people.js";
 import { executorOverConsult } from "../work-items/unlinked-executor.js";
 import { dispatchWebSessionRun } from "./web-session-dispatch.js";
+import { storeMarked, type WordsFrom } from "./hand-over.js";
 import type { ApiContext } from "./api.js";
 
 /**
@@ -54,6 +55,10 @@ export interface TodoSessionDelivery {
   behind?: Behind;
   /** The session that wrote what is delivered, when one did: a person's own employee writes into no chat with somebody else behind it. */
   from?: string | null;
+  /** The sessions whose words the message carries: their private marks go with them, in the write that stores them (FR-078). */
+  wordsOf?: WordsFrom["wordsOf"];
+  /** The private boards the message says something of, marked on the chat in the same write (FR-078). */
+  boards?: readonly string[];
 }
 
 /** What a delivery into a live session came to: sent (or already taken), past the cap, or refused because the
@@ -90,7 +95,9 @@ export function deliverIntoSessionOutcome(session: Session, delivery: TodoSessio
       ...(delivery.reachRunningTurn ? { reachRunningTurn: true as const } : {}),
     },
   };
-  const claim = cap === undefined ? claimSessionDelivery(identity) : claimSessionDeliveryWithinSourceLimit(identity, cap);
+  const claim = storeMarked(delivery,
+    () => (cap === undefined ? claimSessionDelivery(identity) : claimSessionDeliveryWithinSourceLimit(identity, cap)),
+    (made) => (made.claimed ? session.id : undefined));
   const claimed = claim.delivery;
   if (!claimed) return "capped";
   // The session detached from the Todo: the claim was refused and nothing is sent.
@@ -172,7 +179,7 @@ function planSpawn(context: ApiContext, input: WakeOnTodoInput, employee: Employ
  *  which is parentless and employee-less like any portal session. */
 function createLinkedSession(context: ApiContext, input: WakeOnTodoInput, employee: Employee | null, spawn: Spawn): Session {
   const sessionKey = employee ? `todo:${input.workItemId}:${employee.name}:${crypto.randomUUID()}` : rootTodoSessionKey(input.workItemId);
-  const session = createSession({
+  const session = storeMarked(input, () => createSession({
     engine: spawn.engineName,
     source: "web",
     sourceRef: sessionKey,
@@ -189,7 +196,7 @@ function createLinkedSession(context: ApiContext, input: WakeOnTodoInput, employ
     title: input.title.slice(0, 200),
     portalName: context.getConfig().portal?.portalName,
     transportMeta: reroutedSessionMeta(spawn.reroute, metaWithAccountPick(undefined, spawn.pin)),
-  });
+  }), (made) => made.id);
   const item = getWorkItem(input.workItemId);
   recordRequester(initDb(), session.id, item && dispatchRequester(item));
   linkSession(input.workItemId, session.id, input.actor, input.role, actorSession(input.actorSessionId));

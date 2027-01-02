@@ -25,6 +25,13 @@ export function storeLabel({ stores, store, member, unread }: Omit<SwitcherProps
   return stores.find((each) => each.id === store)?.name ?? (unread ? "One store" : "Unavailable store")
 }
 
+/** The word after a store's name: that it takes nothing new, that it is personal or private, or a member's role on it. */
+function storeNote(store: MemoryStoreWire, member: boolean): string | undefined {
+  if (store.closed) return "No new entries"
+  if (store.kind === "personal" || (store.private && !member)) return "Private"
+  return member ? ROLE_WORD[store.role] : undefined
+}
+
 function choices({ stores, member }: SwitcherProps): Choice[] {
   return [
     { value: ALL, label: member ? "All your stores" : "All stores", count: stores.reduce((sum, store) => sum + store.entries, 0) },
@@ -33,7 +40,7 @@ function choices({ stores, member }: SwitcherProps): Choice[] {
       label: store.name,
       lead: store.private ? <Lock size={12} aria-hidden /> : undefined,
       hint: store.closed ? "Department archived" : undefined,
-      note: store.closed ? "No new entries" : member ? ROLE_WORD[store.role] : undefined,
+      note: storeNote(store, member),
       count: store.entries,
     })),
   ]
@@ -41,16 +48,19 @@ function choices({ stores, member }: SwitcherProps): Choice[] {
 
 const spoken = (choice: Choice): string => [choice.label, choice.note, entriesWords(choice.count!)].filter(Boolean).join(", ")
 
+const isPrivate = ({ stores, store }: Pick<SwitcherProps, "stores" | "store">): boolean => stores.some((each) => each.id === store && each.private)
+
 function Trigger({ props }: { props: SwitcherProps }) {
   return (
     <>
       <span className="mem-chip__k">Store</span>
+      {isPrivate(props) && <Lock size={14} aria-hidden />}
       <span className="mem-chip__v">{storeLabel(props)}</span>
     </>
   )
 }
 
-const named = (props: SwitcherProps): string => `Store: ${storeLabel(props)}. Switch store`
+const named = (props: SwitcherProps): string => `Store: ${storeLabel(props)}${isPrivate(props) ? ", private" : ""}. Switch store`
 
 export function StoreSelect(props: SwitcherProps) {
   return (

@@ -57,7 +57,8 @@ describe("a copy of a chat", () => {
     const source = answered((await w.working("support-agent", "platform")).session.id);
     w.h.db.prepare("UPDATE session_memory_scope SET told = '{\"the-thread\":\"x\"}' WHERE session_id = ?").run(source);
     const copy = await copyOf(source);
-    expect(await scopeOf(copy)).toEqual(await scopeOf(source));
+    // A person made the copy, so it alone acts for one and is offered their personal store.
+    expect({ ...(await scopeOf(copy)), deposit: null }).toEqual(await scopeOf(source));
     expect(await scopeOf(copy)).toMatchObject({ rule: "todo", writeStore: { id: "board:platform" } });
     expect(w.h.db.prepare("SELECT told FROM session_memory_scope WHERE session_id = ?").pluck().get(copy)).toBeNull();
   });
@@ -72,11 +73,14 @@ describe("a copy of a chat", () => {
     });
   });
 
-  it("loses its memory with its source once the board they started on is made private", async () => {
+  it("carries no mark of a board made private after it was made, and writes as its own rules say", async () => {
     const source = answered((await w.working("support-agent", "platform")).session.id);
     const copy = await copyOf(source);
-    privacy.makePrivate(w.h.db, "platform");
-    expect([await scopeOf(source), await scopeOf(copy)].map((scope) => scope.rule)).toEqual(["unavailable", "unavailable"]);
+    privacy.makePrivate(w.h.db, "platform", { personalOwner: "user:somebody" });
+    // The source is still on the Todo, so it is marked. The copy has no link and read nothing while the board was private,
+    // and the Todo's rule gives a store it may not read, so the next one applies (FR-005a).
+    expect([await scopeOf(source), await scopeOf(copy)].map((scope) => [scope.rule, scope.writeStore.id]))
+      .toEqual([["mark", null], ["employee", "board:support"]]);
   });
 
   it("is held to the same when it was made while memory was off, from a chat not pinned yet", async () => {
