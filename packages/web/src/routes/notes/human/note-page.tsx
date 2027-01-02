@@ -86,7 +86,7 @@ function Gone({ session, view, children, action }: { session: NoteSession; view:
   const { showList } = useNotesShell()
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col">
-      <div className="px-4 pt-3 empty:hidden">
+      <div className="relative z-10 px-4 pt-3 empty:hidden">
         <NoteOffers offers={view.offers} onDismiss={(key) => session.dismiss(key)} />
       </div>
       <NoteUnavailable onShowList={showList} action={action}>{children}</NoteUnavailable>
@@ -190,7 +190,8 @@ interface BarProps {
 
 function Bar({ data, link, editor, status, canvas, onCanvas, title }: BarProps) {
   return (
-    <div className="flex min-h-11 items-center gap-2 px-3">
+    // Above the fade the phone's shell lays over the top of a pane.
+    <div className="relative z-10 flex min-h-11 items-center gap-2 px-3">
       <nav aria-label="Where this note is" className="min-w-0 flex-1 truncate text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
         {where(data)}
         {canvas && <span data-note-canvas-title className="text-[var(--text-primary)]">{where(data) ? " / " : ""}{title}</span>}
