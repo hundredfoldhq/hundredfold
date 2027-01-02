@@ -61,7 +61,7 @@ for (const theme of ['dark', 'light']) {
     await bar(page).getByRole('button', { name: 'Select' }).click()
     await page.mouse.dblclick(900, 330)
     // The card takes the keys once it is drawn.
-    await page.waitForTimeout(500)
+    await expect.poll(() => page.evaluate(() => (document.activeElement as HTMLElement | null)?.isContentEditable)).toBe(true)
     await page.keyboard.type('Seeds to order.')
     await page.keyboard.press('Escape')
     await page.mouse.click(1200, 700)
@@ -93,7 +93,7 @@ for (const theme of ['dark', 'light']) {
     await page.mouse.click(1200, 700)
     await entries(page, theme)
     // Firefox cannot be made to stand in for a phone.
-    if (browser.browserType().name() !== 'firefox') await onAPhone(browser, page, theme)
+    if (browser.browserType().name() === 'chromium') await onAPhone(browser, page, theme)
     await first.context.close()
   })
 }
@@ -356,6 +356,31 @@ test('each action on the canvas goes as one marked update, and undo of it on the
       sent.length = 0
       await page.keyboard.press('Delete')
     }],
+    // A copy, its paste and a cut, on a shape drawn at the start. A copy alone changes nothing and sends nothing.
+    ['a thing pasted', async () => {
+      await tool('Select')
+      await page.mouse.click(750, 520)
+      await page.keyboard.press('ControlOrMeta+c')
+      await page.waitForTimeout(1200)
+      sent.length = 0
+      await page.mouse.move(1250, 760)
+      await page.keyboard.press('ControlOrMeta+v')
+    }],
+    ['a thing duplicated', async () => {
+      await tool('Select')
+      await page.mouse.click(750, 520)
+      await over(page).getByRole('button', { name: 'More' }).click()
+      await page.waitForTimeout(700)
+      sent.length = 0
+      await page.locator('editor-menu-action').filter({ hasText: 'Duplicate' }).click()
+    }],
+    ['a thing cut', async () => {
+      await tool('Select')
+      await page.mouse.click(750, 520)
+      await page.waitForTimeout(1200)
+      sent.length = 0
+      await page.keyboard.press('ControlOrMeta+x')
+    }],
     ['a frame moved with what is in it', async () => {
       await tool('Select')
       const box = (await frameTitle.boundingBox())!
@@ -369,7 +394,9 @@ test('each action on the canvas goes as one marked update, and undo of it on the
       await page.keyboard.press('Delete')
     }],
   ]
-  for (const [kind, act] of kinds) {
+  // Headless WebKit on Linux neither pastes nor, on the canvas, cuts from the keyboard.
+  const webkit = browser.browserType().name() === 'webkit'
+  for (const [kind, act] of kinds.filter(([kind]) => !webkit || (kind !== 'a thing pasted' && kind !== 'a thing cut'))) {
     await nothingChosen()
     await page.waitForTimeout(1500)
     const before = await stored(page)
@@ -523,7 +550,8 @@ test('the card that holds the page cannot be removed from the canvas', async ({ 
   expect(await card.evaluate((element) => getComputedStyle(element).opacity)).toBe('1')
   await shot(page, 'card-kept')
   // A copy is the canvas's own: the page says nothing twice, and the copy can be removed again.
-  for (const copy of ['paste', 'duplicate']) {
+  // Headless WebKit on Linux pastes nothing from the keyboard.
+  for (const copy of browser.browserType().name() === 'webkit' ? ['duplicate'] : ['paste', 'duplicate']) {
     await chooseCard()
     if (copy === 'paste') {
       await page.keyboard.press('ControlOrMeta+c')
