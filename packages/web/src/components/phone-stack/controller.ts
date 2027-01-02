@@ -49,6 +49,18 @@ const historyIndex = () => (window.history.state as RouterHistoryState | null)?.
 
 const randomKey = () => Math.random().toString(36).slice(2, 10)
 
+/**
+ * The count of the entry the page is on. A link to a place in the page writes an entry of its own with none, which
+ * the router hands on as a POP: it is numbered here, one past the current one, or the stack would not know it.
+ */
+function countedIndex(location: Location, stack: Stack): number {
+  const kept = window.history.state as RouterHistoryState | null
+  if (typeof kept?.idx === 'number') return kept.idx
+  const idx = (stack.at(-1)?.entries.at(-1)?.index ?? -1) + 1
+  window.history.replaceState({ ...kept, key: location.key, idx }, '')
+  return idx
+}
+
 const samePath = (a: Location, b: Location) => createPath(a) === createPath(b)
 
 export class StageController implements PhoneBackDriver {
@@ -119,7 +131,7 @@ export class StageController implements PhoneBackDriver {
     this.seen = location
     const adopt = type === 'REPLACE' && (location.state as { adopt?: unknown } | null)?.adopt === true
     const previous = this.snapshot.stack
-    const { stack, transition } = reduce(previous, { type, location, index: historyIndex(), adopt })
+    const { stack, transition } = reduce(previous, { type, location, index: countedIndex(location, previous), adopt })
     saveStack(stack)
     const animated = this.animatedByBrowser
     this.animatedByBrowser = false
@@ -327,7 +339,10 @@ export class StageController implements PhoneBackDriver {
   closeCovered(): void {
     const covered = this.covered
     this.covered = []
-    for (const overlay of covered.reverse()) closeOverlay(overlay)
+    // An overlay is asked once, by its innermost part: the key bubbles through what holds it.
+    for (const overlay of covered.reverse()) {
+      if (!covered.some((other) => other !== overlay && overlay.contains(other))) closeOverlay(overlay)
+    }
   }
 
   /* ---- A screen's own navigation ---------------------------------------- */

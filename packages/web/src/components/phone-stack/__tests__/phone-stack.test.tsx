@@ -196,6 +196,33 @@ describe('PhoneStack', () => {
     expect(layer('cron/job').style.transform).toBe('')
   })
 
+  it('keeps the stack when a link moves within the page', async () => {
+    await twoDeep()
+    await act(async () => { window.location.hash = 'part'; await new Promise((resolve) => setTimeout(resolve, 20)) })
+    expect(layers()).toHaveLength(3)
+    expect(idx()).toBe(3)
+    await press('cron/job back')
+    await onTop('chat a')
+    expect(idx()).toBe(1)
+  })
+
+  it('closes what was open when a screen is pushed over it, once', async () => {
+    mount('/')
+    await screen.findByRole('heading', { name: 'chats' })
+    const menu = document.createElement('div')
+    menu.setAttribute('role', 'menu')
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    dialog.append(menu)
+    const escaped = vi.fn()
+    dialog.addEventListener('keydown', escaped)
+    document.body.append(dialog)
+    await press('chats open a')
+    await onTop('chat a')
+    expect(escaped).toHaveBeenCalledTimes(1)
+    dialog.remove()
+  })
+
   it('goes back by itself from a screen whose subject is gone, and skips one further down', async () => {
     await twoDeep()
     await press('chat a gone')

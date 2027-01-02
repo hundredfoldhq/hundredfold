@@ -38,6 +38,7 @@ const ScreenLayer = memo(function ScreenLayer({ controller, screen, top, shown, 
     replace: (to, state, preventScrollReset) => controller.replace(id, to, state, preventScrollReset),
     go: (delta) => controller.go(id, delta),
   }), [controller, id])
+  const location = useMemo(() => screenLocation(screen), [screen])
   const place = useMemo<PhoneScreen>(() => ({
     top,
     depth,
@@ -55,7 +56,7 @@ const ScreenLayer = memo(function ScreenLayer({ controller, screen, top, shown, 
     >
       <div className="isolate flex min-h-0 flex-1 flex-col" onClickCapture={(event) => onPress(id, event)}>
         <PhoneScreenContext.Provider value={place}>
-          <ScreenRouter location={screenLocation(screen)} navigationType={navigationType} navigation={navigation}>
+          <ScreenRouter location={location} navigationType={navigationType} navigation={navigation}>
             <Suspense fallback={<RouteLoading />}>{children}</Suspense>
           </ScreenRouter>
         </PhoneScreenContext.Provider>
