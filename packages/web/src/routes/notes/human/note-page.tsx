@@ -17,6 +17,7 @@ import { NoteUnavailable } from "../note-unavailable"
 import { HUMAN_NOTES_KEY } from "../people"
 import { NoteUndoRedo } from "../undo-redo"
 import { AgentChanges } from "./agent-changes"
+import { useFirstNoteWarning } from "../first-note"
 import { CanvasBar } from "./canvas-bar"
 import { useAppDrop } from "./apps/use-app-drop"
 import { useNoteApps } from "./apps/use-note-apps"
@@ -86,7 +87,7 @@ function Gone({ session, view, children, action }: { session: NoteSession; view:
   const { showList } = useNotesShell()
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col">
-      <div className="px-4 pt-3 empty:hidden">
+      <div className="relative z-10 px-4 pt-3 empty:hidden">
         <NoteOffers offers={view.offers} onDismiss={(key) => session.dismiss(key)} />
       </div>
       <NoteUnavailable onShowList={showList} action={action}>{children}</NoteUnavailable>
@@ -190,7 +191,8 @@ interface BarProps {
 
 function Bar({ data, link, editor, status, canvas, onCanvas, title }: BarProps) {
   return (
-    <div className="flex min-h-11 items-center gap-2 px-3">
+    // Above the fade the phone's shell lays over the top of a pane.
+    <div className="relative z-10 flex min-h-11 items-center gap-2 px-3">
       <nav aria-label="Where this note is" className="min-w-0 flex-1 truncate text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
         {where(data)}
         {canvas && <span data-note-canvas-title className="text-[var(--text-primary)]">{where(data) ? " / " : ""}{title}</span>}
@@ -239,13 +241,16 @@ function useEditor(session: NoteSession, view: SessionView) {
   }
 }
 
-function Messages({ id, session, view, failed }: { id: string; session: NoteSession; view: SessionView; failed: boolean }) {
+/** `closedToAgents`: the note is closed to agents, as a copy of it then is. */
+export function Messages({ id, session, view, failed, closedToAgents }: { id: string; session: NoteSession; view: SessionView; failed: boolean; closedToAgents: boolean }) {
   const copy = useCopy(id)
+  const first = useFirstNoteWarning()
   return (
     <div data-note-messages className="flex flex-col gap-2 px-3 pb-2 empty:hidden">
-      <NoteMessages link={view.link} reloaded={view.reloaded} fileProblem={view.fileProblem} onCopy={() => copy.mutate()} copying={copy.isPending} onDismissFile={() => session.files.dismiss()} />
+      <NoteMessages link={view.link} reloaded={view.reloaded} fileProblem={view.fileProblem} onCopy={() => first.before(() => copy.mutate(), closedToAgents)} copying={copy.isPending} onDismissFile={() => session.files.dismiss()} />
       <NoteOffers offers={view.offers} onDismiss={(key) => session.dismiss(key)} />
       {failed && <NoteFailed />}
+      {first.warning}
     </div>
   )
 }
@@ -439,7 +444,7 @@ function Note({ id, tabId, session, view, data }: NoteProps) {
   return (
     <div data-note-tab={id} data-note-ready={state.drawn || undefined} className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg)]">
       <Bar data={data} link={view.link} editor={state.drawn ? state.editor : null} status={gettingReady ? "Getting ready to edit" : savingLine(view.link, session.files.waiting)} canvas={canvas} onCanvas={onCanvas} title={title} />
-      <Messages id={id} session={session} view={view} failed={state.failed} />
+      <Messages id={id} session={session} view={view} failed={state.failed} closedToAgents={data?.note.closedToAgents === true} />
       {/* Around both, so that the notices stay the same element, with what they were told, between page and canvas. */}
       <div className="relative flex min-h-0 flex-1 flex-col">
         <Body session={session} view={view} data={data} state={state} waiting={waiting} onKeep={keep} canvas={canvas} onCanvas={onCanvas} />

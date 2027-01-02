@@ -544,6 +544,14 @@ export function listAuthSessions(hundredfoldHome: string, currentDeviceId?: stri
     .sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
 }
 
+/**
+ * Whether a browser with no account has a session here, as `verifyAuthSession` would find it. It only reads:
+ * `listAuthSessions` also tidies the store, and fails where that cannot be written.
+ */
+export function hasAuthSessionWithoutUser(hundredfoldHome: string): boolean {
+  return loadStoredAuthSessions(hundredfoldHome).some((device) => device.userId === undefined);
+}
+
 export function revokeAuthSession(hundredfoldHome: string, deviceId: string): boolean {
   const devices = loadStoredAuthSessions(hundredfoldHome);
   const next = devices.filter((device) => device.id !== deviceId);

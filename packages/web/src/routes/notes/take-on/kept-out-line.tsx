@@ -3,14 +3,15 @@ import { Link } from "react-router-dom"
 import { InlineMessage } from "@/components/ui/inline-message"
 import { cn } from "@/lib/utils"
 import { takeOnHref } from "./address"
-import { useKeptOut } from "./api"
+import { useHasOwnNote, useKeptOut } from "./api"
 import { KEPT, whoWrote } from "./words"
 
 /** `hook`: `refId` is a hook's name, and otherwise a cron job's id. Quiet, as most jobs need no notes: it is no fault. */
 export function KeptOutLine({ refId, hook = false, className }: { refId: string; hook?: boolean; className?: string }) {
   const { data } = useKeptOut()
+  const own = useHasOwnNote()
   const item = data?.find((one) => one.ref === refId && (one.kind !== "cron") === hook)
-  if (!item) return null
+  if (!own || !item) return null
   return (
     <InlineMessage level="info" size={hook ? "caption" : "footnote"} className={cn(hook && "text-[var(--text-tertiary)]", className)} data-kept-out-line="">
       {KEPT} {whoWrote(item)}{" "}

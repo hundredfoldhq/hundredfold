@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { useMember } from "@/hooks/use-principal"
 import { useEmployeeNamer } from "@/routes/calendar/use-employee-namer"
 import { raiseNotice } from "@/lib/notices"
+import { PageMenuItems, usePageMenuMark } from "../page-menu"
 import { HUMAN_NOTES_KEY } from "../people"
 import { stopWords } from "./marks"
 import { deleteNote, letAgentBack, moveNote, setNoteAccess, type OpenedNote } from "./api"
@@ -115,15 +116,17 @@ export function NoteMore({ data, canvas, onCanvas }: MoreProps) {
   const name = useEmployeeNamer()
   const change = useChange()
   const [moving, setMoving] = useState(false)
+  const mark = usePageMenuMark()
   return (
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-lg" aria-label="More" className="shrink-0 text-[var(--text-tertiary)]">
+          <Button variant="ghost" size="icon-lg" aria-label="More" className="shrink-0 text-[var(--text-tertiary)]" {...mark}>
             <MoreHorizontal size={18} aria-hidden />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          <PageMenuItems />
           {canvas && <ReadersItem data={data} onOpen={() => setReaders(true)} />}
           <DropdownMenuItem className="min-h-11" onClick={onCanvas}>
             {canvas ? <FileText aria-hidden /> : <Shapes aria-hidden />}{canvas ? "Show as page" : "Show as canvas"}
