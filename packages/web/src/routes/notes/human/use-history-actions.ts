@@ -2,6 +2,7 @@
 // it goes through what the agents' notice uses, refusals and their words included.
 import { useCallback, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
+import { ApiError } from "@/lib/api"
 import { raiseNotice } from "@/lib/notices"
 import { HUMAN_NOTES_KEY } from "../people"
 import { restoreVersion, type NoteChange } from "./api"
@@ -36,6 +37,15 @@ function reconciled(outcomes: Record<string, Said>, changes: readonly NoteChange
   return changed ? Object.fromEntries(next) : outcomes
 }
 
+/**
+ * A refusal with a code says itself what became of the version, and asking again would get the same. Anything else may
+ * pass. `readable`: the version's words are on screen.
+ */
+function notRestored(error: unknown, readable: boolean): string {
+  if (!(error instanceof ApiError) || !error.code) return "The version was not restored. Try again."
+  return error.code === "version_too_large" && readable ? `${error.message} You can still open it and copy its text.` : error.message
+}
+
 export function useHistoryActions(id: string) {
   const client = useQueryClient()
   const [busy, setBusy] = useState(false)
@@ -60,15 +70,15 @@ export function useHistoryActions(id: string) {
   /** `changes` of one row, oldest first. */
   const undo = (row: string, changes: ReadonlyArray<{ id: string }>) => alone(row, async () => keep(row, await takeBack(id, changes, () => {})))
   /** True once the note is as the version was. */
-  const restore = async (version: string, at: string): Promise<boolean> => {
+  const restore = async (version: string, at: string, readable: boolean): Promise<boolean> => {
     let done = false
     await alone(RESTORE, async () => {
       try {
         const { changeId } = await restoreVersion(id, version)
         keep(RESTORE, { taken: [], total: 0, notes: [], restored: { changeId, at } })
         done = true
-      } catch {
-        raiseNotice({ key: "note-restore", level: "error", title: "The version was not restored. Try again." })
+      } catch (error) {
+        raiseNotice({ key: "note-restore", level: "error", title: notRestored(error, readable) })
       }
     })
     return done

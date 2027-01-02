@@ -240,8 +240,8 @@ export function NoteHistory({ id, doc, synced, canEdit, shown, canvas, onClosed 
     if (viewing) shown.view(null)
     else close()
   }
-  const restore = async (version: Version) => {
-    if (await actions.restore(version.id, version.at)) {
+  const restore = async (version: Version, readable: boolean) => {
+    if (await actions.restore(version.id, version.at, readable)) {
       shown.view(null)
       panel.current?.focus()
     }
@@ -249,7 +249,7 @@ export function NoteHistory({ id, doc, synced, canEdit, shown, canvas, onClosed 
   return (
     <div className="contents" onKeyDown={escape}>
       <Marks id={id} doc={doc} marked={marked} panel={panel} canvas={canvas} />
-      {viewing && <HistoryVersion id={id} version={viewing} canEdit={canEdit} busy={actions.busy} onBack={() => shown.view(null)} onRestore={() => void restore(viewing)} />}
+      {viewing && <HistoryVersion id={id} version={viewing} canEdit={canEdit} busy={actions.busy} onBack={() => shown.view(null)} onRestore={(readable) => void restore(viewing, readable)} />}
       <aside ref={panel} tabIndex={-1} aria-label="History" data-note-history className={`z-10 flex w-80 shrink-0 flex-col border-l border-[var(--separator)] bg-[var(--bg)] outline-none focus-visible:!shadow-none focus-visible:!outline-none @max-[720px]/row:absolute @max-[720px]/row:inset-0 @max-[720px]/row:w-auto @max-[720px]/row:border-l-0 ${marked ? "@max-[720px]/row:top-[45%] @max-[720px]/row:border-t" : ""} ${viewing ? "@max-[720px]/row:hidden" : ""}`}>
         <div className="flex min-h-11 shrink-0 items-center gap-2 border-b border-[var(--separator)] pl-4 pr-2">
           <h2 className="m-0 min-w-0 flex-1 text-[length:var(--text-footnote)] font-[var(--weight-semibold)] text-[var(--text-primary)]">History</h2>

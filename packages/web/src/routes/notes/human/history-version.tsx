@@ -15,7 +15,8 @@ interface HistoryVersionProps {
   canEdit: boolean
   busy: boolean
   onBack(): void
-  onRestore(): void
+  /** `readable`: the version's words are on screen. */
+  onRestore(readable: boolean): void
 }
 
 const NOT_DRAWN = {
@@ -70,7 +71,7 @@ export function HistoryVersion({ id, version, canEdit, busy, onBack, onRestore }
       <div data-note-version-words className="min-h-0 flex-1 overflow-y-auto" tabIndex={0} aria-label="The note as it was">
         <Words data={opened.data} failed={opened.isError} canEdit={canEdit} />
       </div>
-      <RestoreDialog at={version.at} open={asking} takeBack="Restoring is a change of its own, and you can take it back." onClose={() => setAsking(false)} onRestore={onRestore} />
+      <RestoreDialog at={version.at} open={asking} takeBack="Restoring is a change of its own, and you can take it back." onClose={() => setAsking(false)} onRestore={() => onRestore(typeof opened.data?.markdown === "string")} />
     </section>
   )
 }

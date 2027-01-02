@@ -240,6 +240,19 @@ test('the history says who changed what, takes one change back, shows a version 
   await expect(before).toBeFocused()
   await expect(words(page)).toContainText('Ring the florist.')
 
+  // A version that is not to be put back is said to be so, in the gateway's words. It stays open, and its words can be copied.
+  await page.route('**/api/human-notes/*/versions/*/restore', (request) =>
+    request.fulfill({ status: 422, json: { code: 'version_too_large', error: 'This version is too large to put back.' } }))
+  await before.click()
+  await version(page).getByRole('button', { name: 'Restore this version…' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Restore', exact: true }).click()
+  await expect(page.getByText('This version is too large to put back. You can still open it and copy its text.').first()).toBeVisible()
+  const kept = version(page).getByText('Book the hall.')
+  expect(await kept.evaluate((element) => { getSelection()!.selectAllChildren(element); return getSelection()!.toString() })).toBe('Book the hall.')
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/history-restore-refused.png` })
+  await page.unroute('**/api/human-notes/*/versions/*/restore')
+  await version(page).getByRole('button', { name: 'Back' }).click()
+
   // Restoring asks first, says what goes, and is itself a change that can be taken back.
   await before.click()
   await version(page).getByRole('button', { name: 'Restore this version…' }).click()

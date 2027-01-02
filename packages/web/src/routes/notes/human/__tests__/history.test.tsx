@@ -5,6 +5,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as Y from "yjs"
 import { setAppDirectory } from "@/apps/directory"
 import type { AppRow } from "@/apps/types"
+import { ApiError } from "@/lib/api"
 import { preloadDialogPopup } from "@/components/ui/dialog"
 import type { NoteChange } from "../api"
 import { NoteHistory, type HistoryShown } from "../history"
@@ -12,6 +13,8 @@ import { NoteHistory, type HistoryShown } from "../history"
 const asked = vi.hoisted(() => ({
   noteChanges: vi.fn(), noteVersions: vi.fn(), noteVersion: vi.fn(), undoChange: vi.fn(), restoreVersion: vi.fn(),
 }))
+const raised = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/notices", async (original) => ({ ...await original<typeof import("@/lib/notices")>(), raiseNotice: raised }))
 vi.mock("../api", async (original) => ({ ...await original<typeof import("../api")>(), ...asked }))
 vi.mock("@/routes/calendar/use-employee-namer", () => ({ useEmployeeNamer: () => (name: string) => name }))
 vi.mock("@/components/ui/employee-avatar", () => ({ EmployeeAvatar: () => null }))
@@ -63,6 +66,7 @@ beforeAll(async () => { await preloadDialogPopup() })
 
 beforeEach(() => {
   view.mockReset()
+  raised.mockReset()
   mark.mockReset()
   close.mockReset()
   for (const one of Object.values(asked)) one.mockReset()
@@ -189,6 +193,26 @@ describe("a note's history", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Restore" }))
     await waitFor(() => expect(asked.restoreVersion).toHaveBeenCalledWith("n", "v1"))
     await waitFor(() => expect(view).toHaveBeenCalledWith(null))
+  })
+
+  const TOO_LARGE = "This version is too large to put back."
+  const NOT_PUT_BACK = "This version could not be put back. Nothing was changed."
+  it.each([
+    { refusal: new ApiError(422, TOO_LARGE, "version_too_large"), markdown: "By the wall.", said: `${TOO_LARGE} You can still open it and copy its text.` },
+    // Words that are not on the screen are not said to be there to copy.
+    { refusal: new ApiError(422, TOO_LARGE, "version_too_large"), markdown: null, said: TOO_LARGE },
+    { refusal: new ApiError(422, NOT_PUT_BACK, "version_not_restored"), markdown: "By the wall.", said: NOT_PUT_BACK },
+    { refusal: new ApiError(503, "The note could not be reached just now. Try again."), markdown: "By the wall.", said: "The version was not restored. Try again." },
+  ])("says of a version not put back: $said", async ({ refusal, markdown, said }) => {
+    asked.noteVersion.mockResolvedValue({ id: "v1", at: AT, title: "Beans", markdown, ...(markdown === null && { problem: "unreadable" }), canvas: false, omitted: false })
+    asked.restoreVersion.mockRejectedValue(refusal)
+    open(true, { id: "v1", at: AT })
+    await screen.findByText(markdown ?? /cannot be shown/)
+    fireEvent.click(screen.getByRole("button", { name: "Restore this version…" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Restore" }))
+    await waitFor(() => expect(raised).toHaveBeenCalledWith({ key: "note-restore", level: "error", title: said }))
+    // The version stays open.
+    expect(view).not.toHaveBeenCalled()
   })
 
   it("says a version that cannot be shown can still be restored, to somebody who may", async () => {
