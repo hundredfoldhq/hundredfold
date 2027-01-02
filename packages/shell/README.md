@@ -287,6 +287,30 @@ The strips behind the bars are painted with the page's backdrop for its current 
 follow that theme's contrast. The arithmetic is `SystemInsets.kt` and `PageTheme.kt`, with
 JVM unit tests next to the other Kotlin ones.
 
+## Android Back
+
+The activity takes the system's Back. It tells the page about a gesture as it happens and asks it first on Back, through
+`window.__HUNDREDFOLD_BACK__` (`packages/web/src/platform/android-back.ts`; the contract is in
+`specs/025-phone-screens/design.md`, "Android"). What the page does not take, or is too busy to be asked within a second, steps
+back through the web view's history and at the root sends the app to the background. A toolbar over selected text closes
+first. It never finishes the activity,
+which would end the process. The decisions are `BackRelay.kt`, with JVM unit tests.
+
+A gesture's start, progress and cancel are reported from Android 14, with gesture navigation. Before that, and for a
+button press, only the Back itself arrives. Each gesture is logged under `HundredfoldBack`
+(`adb shell setprop log.tag.HundredfoldBack DEBUG` adds a line per progress frame).
+`emulator/run-back-test.sh` checks all of this.
+
+A debug APK for the emulator, without symbols (about 35 MB, and about 1.3 GB of build outputs instead of 3.5 GB), from
+the repository root with the toolchain below:
+
+```sh
+pnpm --filter @hundredfold/shell build:frontend
+cd packages/shell && CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_STRIP=true CARGO_INCREMENTAL=0 \
+  cargo tauri android build --debug --apk --target x86_64
+# src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+```
+
 ## Native voice mode (locked-screen voice)
 
 Voice mode has to keep working with the screen locked, and a web page cannot keep

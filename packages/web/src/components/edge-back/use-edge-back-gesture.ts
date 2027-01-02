@@ -44,6 +44,7 @@ export type EdgeBackEvent =
   | { kind: "down"; x: number; y: number; at: number }
   | { kind: "move"; x: number; y: number; at: number }
   | { kind: "release"; x: number; at: number }
+  | { kind: "cancel" }
 
 export const AT_REST: EdgeBackState = {
   offset: 0,
@@ -112,14 +113,45 @@ export function reduceEdgeBack(state: EdgeBackState, event: EdgeBackEvent, view:
       return track(state, event, view)
     case "release":
       return state.origin ? settle(state, event, view) : state
+    // The pointer was taken away (the system claimed the touch, the browser began to pan): nobody let go, so nothing
+    // was asked for, however far the drag had gone. Android takes the edge touch and then sends its own Back.
+    case "cancel":
+      if (!state.origin) return state
+      return state.axis === "horizontal" ? { ...state, axis: null, origin: null, sample: null, outcome: "cancel" } : AT_REST
   }
 }
 
 export interface EdgeBackHandlers {
   /** Every horizontal frame of the drag, in px from rest. */
   onMove: (offset: number) => void
-  /** Once per gesture. The layer settles from wherever the last move left it. */
-  onRelease: (outcome: "commit" | "cancel") => void
+  /** Once per gesture. The layer settles from wherever the last move left it, at `velocity` px/ms. */
+  onRelease: (outcome: "commit" | "cancel", velocity: number) => void
+}
+
+/** The listeners that last only as long as one drag, until the returned teardown is called. */
+function listenToDrag(
+  move: (event: PointerEvent) => void,
+  release: (event: PointerEvent) => void,
+  cancel: (event: PointerEvent) => void,
+): () => void {
+  window.addEventListener("pointermove", move, { passive: false })
+  window.addEventListener("pointerup", release)
+  window.addEventListener("pointercancel", cancel)
+  return () => {
+    window.removeEventListener("pointermove", move)
+    window.removeEventListener("pointerup", release)
+    window.removeEventListener("pointercancel", cancel)
+  }
+}
+
+/** Whether a press is none that a drag could start from, or that says anything of the one being followed. */
+function startsNothing(event: PointerEvent, following: boolean): boolean {
+  // A second finger joins the gesture already running; it does not start one, and neither does one that lands
+  // while another is down elsewhere on the screen.
+  if (!event.isPrimary && (following || event.pointerType === "touch")) return true
+  // A press an app's frame reports (apps/frame/mount.ts) is replayed on the frame itself, where no real one is heard. It
+  // says nothing of where it was, and no release follows it.
+  return event.target instanceof HTMLIFrameElement
 }
 
 /**
@@ -131,6 +163,7 @@ export interface EdgeBackHandlers {
 function watchForEdgeDrag(sink: { current: EdgeBackHandlers }): () => void {
   let state = AT_REST
   let detach: (() => void) | null = null
+  let pointer: number | undefined
 
   const reduce = (event: EdgeBackEvent) => {
     state = reduceEdgeBack(state, event, { width: window.innerWidth })
@@ -138,6 +171,7 @@ function watchForEdgeDrag(sink: { current: EdgeBackHandlers }): () => void {
   }
 
   const onMove = (event: PointerEvent) => {
+    if (event.pointerId !== pointer) return
     const before = state
     const next = reduce({ kind: "move", x: event.clientX, y: event.clientY, at: event.timeStamp })
     if (next.axis !== "horizontal") return
@@ -147,29 +181,26 @@ function watchForEdgeDrag(sink: { current: EdgeBackHandlers }): () => void {
     if (next.offset !== before.offset) sink.current.onMove(next.offset)
   }
 
-  const onRelease = (event: PointerEvent) => {
-    const outcome = reduce({ kind: "release", x: event.clientX, at: event.timeStamp }).outcome
+  const end = (how: EdgeBackEvent) => {
+    const { outcome, velocity } = reduce(how)
     detach?.()
     detach = null
     state = AT_REST
-    if (outcome) sink.current.onRelease(outcome)
+    if (outcome) sink.current.onRelease(outcome, velocity)
   }
+  const finish = (event: PointerEvent, how: EdgeBackEvent) => {
+    if (event.pointerId === pointer) end(how)
+  }
+  const onRelease = (event: PointerEvent) => finish(event, { kind: "release", x: event.clientX, at: event.timeStamp })
+  const onCancel = (event: PointerEvent) => finish(event, { kind: "cancel" })
 
   const onDown = (event: PointerEvent) => {
-    // A second finger joins the gesture already running; it does not start one.
-    if (detach) return
-    // A press an app's frame reports (apps/frame/mount.ts) is replayed on the frame itself, where no real one is heard. It
-    // says nothing of where it was, and no release follows it.
-    if (event.target instanceof HTMLIFrameElement) return
+    if (startsNothing(event, detach !== null)) return
+    // A first finger comes down only when no other is: the one being followed has lifted, and nobody heard it.
+    if (detach) end({ kind: "cancel" })
     if (!reduce({ kind: "down", x: event.clientX, y: event.clientY, at: event.timeStamp }).origin) return
-    window.addEventListener("pointermove", onMove, { passive: false })
-    window.addEventListener("pointerup", onRelease)
-    window.addEventListener("pointercancel", onRelease)
-    detach = () => {
-      window.removeEventListener("pointermove", onMove)
-      window.removeEventListener("pointerup", onRelease)
-      window.removeEventListener("pointercancel", onRelease)
-    }
+    pointer = event.pointerId
+    detach = listenToDrag(onMove, onRelease, onCancel)
   }
 
   window.addEventListener("pointerdown", onDown)
