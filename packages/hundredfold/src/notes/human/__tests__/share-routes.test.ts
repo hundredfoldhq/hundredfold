@@ -256,7 +256,7 @@ describe("sharing a note", () => {
   it("is the owner's alone, with a role, to somebody else who has an account", async () => {
     const id = await make(w.mo.cookie)
     const to = (cookie: string, userId: string, body: unknown) => ask(cookie, "PUT", at(id, `/people/${userId}`), body)
-    for (const body of [{}, { role: "owner" }, { role: 1 }]) expect((await to(w.mo.cookie, ids.eve, body)).status).toBe(400)
+    for (const body of [{}, { role: "owner" }, { role: 1 }]) expect((await to(w.mo.cookie, ids.op, body)).status).toBe(400)
     expect((await to(w.mo.cookie, "usr_nobody", { role: "read" })).status).toBe(404)
     expect((await to(w.mo.cookie, "@operator", { role: "read" })).status).toBe(404)
     expect((await to(w.mo.cookie, ids.mo, { role: "read" })).status).toBe(409)
@@ -272,6 +272,108 @@ describe("sharing a note", () => {
     // The operator owns the operator's notes, by their account too.
     const theirs = await make(w.op.cookie)
     expect((await ask(w.op.cookie, "PUT", at(theirs, `/people/${ids.op}`), { role: "read" })).status).toBe(409)
+  })
+
+  const named = (list: Array<{ id: string }>) => list.map((one) => one.id).sort()
+  const listOf = (cookie: string | undefined, id: string) => ask(cookie, "GET", at(id, "/people"))
+  const offered = async (cookie: string, id: string) => named((await listOf(cookie, id)).body.others)
+  const give = (cookie: string, id: string, userId: string, role = "read") => ask(cookie, "PUT", at(id, `/people/${userId}`), { role })
+
+  it("tells the owner alone who has it and who else could, by name and nothing more", async () => {
+    const id = await make(w.op.cookie)
+    const before = await listOf(w.op.cookie, id)
+    expect(before.status, before.text).toBe(200)
+    expect(before.body.people).toEqual([])
+    // An instance owner picks from every account but their own, by their account too.
+    expect(named(before.body.others)).toEqual([ids.eve, ids.mo].sort())
+    for (const one of before.body.others) expect(Object.keys(one).sort()).toEqual(["id", "name"])
+
+    await share(w.op.cookie, id, ids.eve, "read")
+    const after = (await listOf(w.op.cookie, id)).body
+    expect(after.people).toEqual([{ id: ids.eve, name: expect.any(String), role: "read" }])
+    expect(named(after.others)).toEqual([ids.mo])
+
+    // Whoever it is shared with is not the owner, and is told neither list.
+    const reader = await listOf(w.eve.cookie, id)
+    expect(reader.status).toBe(403)
+    expect(Object.keys(reader.body)).toEqual(["error"])
+    await share(w.op.cookie, id, ids.eve, "edit")
+    expect((await listOf(w.eve.cookie, id)).status).toBe(403)
+
+    // An account that is disabled is not offered, and what somebody who has the note may do still changes.
+    disable(ids.eve)
+    disable(ids.mo)
+    try {
+      expect(await offered(w.op.cookie, id)).toEqual([])
+      expect((await share(w.op.cookie, id, ids.eve, "read")).body.people).toMatchObject([{ id: ids.eve, role: "read" }])
+      await unshare(w.op.cookie, id, ids.eve)
+    } finally {
+      enable(ids.eve)
+      enable(ids.mo)
+    }
+  })
+
+  it("offers a member the people they already see and the operator, and shows no way to any other account", async () => {
+    // Nia is on a private board that Mo is not on, with Kit.
+    const nia = await w.h.join("nia@example.test", "collaborator", "design", "Nia Sample")
+    const kit = await w.h.join("kit@example.test", "collaborator", "design", "Kit Sample")
+    w.h.db.prepare("INSERT INTO board_privacy (department, private, changed_by, changed_at) VALUES ('design', 1, '@operator', ?)")
+      .run(new Date().toISOString())
+    const mine = await make(w.mo.cookie)
+    const theirs = await make(nia.cookie)
+    expect(await offered(w.mo.cookie, mine)).toEqual([ids.op])
+    expect(await offered(nia.cookie, theirs)).toEqual([kit.userId, ids.op].sort())
+
+    // Somebody not offered is answered exactly as somebody who is not there.
+    for (const [cookie, id, userId] of [[w.mo.cookie, mine, nia.userId], [w.mo.cookie, mine, ids.eve], [nia.cookie, theirs, w.mo.userId]] as const) {
+      const [real, none] = [await give(cookie, id, userId), await give(cookie, id, "usr_nobody")]
+      expect(real).toMatchObject({ status: 404, text: none.text })
+    }
+    expect(rowsOf("human_note_people", mine)).toEqual([])
+    expect((await give(nia.cookie, theirs, kit.userId)).status).toBe(200)
+
+    // Somebody who shares a note with a member is offered to them, for as long as they do.
+    const evens = await make(w.eve.cookie)
+    await share(w.eve.cookie, evens, ids.mo, "read")
+    expect(await offered(w.mo.cookie, mine)).toEqual([ids.eve, ids.op].sort())
+    // A note in the bin is nobody's shared with them, until it is put back.
+    expect((await ask(w.eve.cookie, "DELETE", at(evens))).status).toBe(200)
+    expect(await offered(w.mo.cookie, mine)).toEqual([ids.op])
+    expect((await give(w.mo.cookie, mine, ids.eve)).status).toBe(404)
+    expect((await ask(w.eve.cookie, "POST", at(evens, "/restore"))).status).toBe(200)
+    expect(await offered(w.mo.cookie, mine)).toEqual([ids.eve, ids.op].sort())
+
+    await share(w.mo.cookie, mine, ids.eve, "read")
+    await unshare(w.eve.cookie, evens, ids.mo)
+    // Whoever has the note keeps being somebody whose right can change and be taken back.
+    expect(await offered(w.mo.cookie, mine)).toEqual([ids.op])
+    expect((await share(w.mo.cookie, mine, ids.eve, "edit")).body.people).toMatchObject([{ id: ids.eve, role: "edit" }])
+    await unshare(w.mo.cookie, mine, ids.eve)
+    expect((await give(w.mo.cookie, mine, ids.eve)).status).toBe(404)
+  })
+
+  it("counts every instance owner as the operator until the account is confirmed, and the chosen one from then on", async () => {
+    const mine = await make(w.mo.cookie)
+    const evesBefore = await make(w.mo.cookie)
+    expect(await offered(w.mo.cookie, mine)).toEqual([ids.op])
+    const { confirm, forgetChoice } = await import("../../../accounts/__tests__/operator-world.js")
+    forgetChoice(w.h)
+    try {
+      expect(await offered(w.mo.cookie, mine)).toEqual([ids.eve, ids.op].sort())
+      await share(w.mo.cookie, evesBefore, ids.eve, "read")
+    } finally {
+      const confirmed = await confirm(w.h, w.op)
+      expect(confirmed.status, confirmed.text).toBe(200)
+    }
+
+    // Confirmed: the other owner is no longer offered, and a pick made from the list as it was is refused.
+    expect(await offered(w.mo.cookie, mine)).toEqual([ids.op])
+    const late = await give(w.mo.cookie, mine, ids.eve)
+    expect(late).toMatchObject({ status: 404, text: (await give(w.mo.cookie, mine, "usr_nobody")).text })
+    expect(rowsOf("human_note_people", mine)).toEqual([])
+    // What was given before stays, and can still be changed and taken back.
+    expect((await share(w.mo.cookie, evesBefore, ids.eve, "edit")).body.people).toMatchObject([{ id: ids.eve, role: "edit" }])
+    await unshare(w.mo.cookie, evesBefore, ids.eve)
   })
 
   it("waits for a note to be put right that cannot be opened, and takes access back from it at once", async () => {
@@ -339,6 +441,85 @@ describe("sharing a note", () => {
     } finally {
       enable(ids.mo)
     }
+  })
+
+  it("tells two of one name apart for an instance owner by email, and says nothing under a name that is one of a kind", async () => {
+    const one = await w.h.join("sam.one@example.test", "collaborator", "design", "Sam Twice")
+    const two = await w.h.join("sam.two@example.test", "collaborator", "design", "sam TWICE")
+    const id = await make(w.op.cookie)
+    const sent = (await listOf(w.op.cookie, id)).body.others as Array<{ id: string; hint?: string; alike?: true }>
+    const of = (userId: string) => sent.find((other) => other.id === userId)
+    expect([of(one.userId), of(two.userId)]).toMatchObject([{ hint: "sam.one@example.test" }, { hint: "sam.two@example.test" }])
+    for (const other of sent.filter((each) => ![one.userId, two.userId].includes(each.id))) expect(Object.keys(other).sort()).toEqual(["id", "name"])
+
+    // The same of whoever has the note already, beside whoever is still offered.
+    await share(w.op.cookie, id, one.userId, "read")
+    const after = (await listOf(w.op.cookie, id)).body
+    expect(after.people).toMatchObject([{ id: one.userId, hint: "sam.one@example.test" }])
+    expect(after.others.find((other: { id: string }) => other.id === two.userId)).toMatchObject({ hint: "sam.two@example.test" })
+  })
+
+  it("counts two names as one where they look the same, however they were typed", async () => {
+    // Two kinds of space, two spaces, something unseen, and one letter stored as one character or two.
+    const pairs = [
+      ["Noa Space", "Noa  Space"], ["Ira Gap", "Ira\u00a0Gap"], ["Uma Unseen", "Uma Un\u200bseen"], ["Ren\u00e9e", "Rene\u0301e"],
+    ] as const
+    const accounts: string[] = []
+    for (const [at, pair] of pairs.entries()) {
+      for (const [of, name] of pair.entries()) accounts.push((await w.h.join(`look${at}${of}@example.test`, "collaborator", "design", name)).userId)
+    }
+    const id = await make(w.op.cookie)
+    const sent = (await listOf(w.op.cookie, id)).body.others as Array<{ id: string; hint?: string }>
+    expect(accounts.filter((userId) => !sent.find((one) => one.id === userId)?.hint)).toEqual([])
+  })
+
+  it("tells a member apart only by what they can see already, and offers neither where that is the same", async () => {
+    const join = (email: string, board: string, name: string) => w.h.join(email, "collaborator", board, name)
+    // Rae is on ops and design. Sealed is a board Rae is not on.
+    const rae = await join("rae@example.test", "ops", "Rae Reader")
+    await join("rae@example.test", "design", "Rae Reader")
+    const onOps = await join("kim.ops@example.test", "ops", "Kim Both")
+    await join("kim.ops@example.test", "sealed", "Kim Both")
+    const onDesign = await join("kim.design@example.test", "design", "Kim Both")
+    const twin = await join("lee.one@example.test", "design", "Lee Twin")
+    const other = await join("lee.two@example.test", "design", "lee twin ")
+    // The operator is on no board of Rae's, and a member has the same name. So does another owner, who shares a note with Rae.
+    const namesake = await join("olive.too@example.test", "ops", "Olive")
+    const eveToo = await join("eve.too@example.test", "ops", "Eve")
+    const evens = await make(w.eve.cookie)
+    await share(w.eve.cookie, evens, rae.userId, "read")
+
+    const id = await make(rae.cookie)
+    const reply = await listOf(rae.cookie, id)
+    const line = (userId: string) => {
+      const { hint, alike } = (reply.body.others as Array<{ id: string; hint?: string; alike?: true }>).find((one) => one.id === userId)!
+      return alike ? [hint, alike] : [hint]
+    }
+    expect(line(onOps.userId)).toEqual(["on ops"])
+    expect(line(onDesign.userId)).toEqual(["on design"])
+    expect(line(namesake.userId)).toEqual(["on ops"])
+    expect(line(ids.op)).toEqual(["owner of this workspace"])
+    expect(line(eveToo.userId)).toEqual(["on ops"])
+    expect(line(ids.eve)).toEqual(["shares a note with you"])
+    expect([line(twin.userId), line(other.userId)]).toEqual([["on design", true], ["on design", true]])
+    // Read from the answer itself: no email, and no board but theirs.
+    expect(reply.text).not.toContain("@")
+    expect(reply.text).not.toContain("sealed")
+
+    const refused = await give(rae.cookie, id, twin.userId)
+    expect(refused.status).toBe(409)
+    expect(refused.body.error).toContain("same name and boards")
+    expect(rowsOf("human_note_people", id)).toEqual([])
+    // Whoever has the note already keeps being somebody whose right can change and be taken back, alike or not.
+    const theirs = await make(w.op.cookie)
+    await share(w.op.cookie, theirs, rae.userId, "edit")
+    await share(rae.cookie, id, onOps.userId, "read")
+    w.h.db.prepare("UPDATE users SET display_name = 'Lee Twin' WHERE id = ?").run(onOps.userId)
+    expect((await share(rae.cookie, id, onOps.userId, "edit")).body.people).toMatchObject([{ id: onOps.userId, role: "edit" }])
+    const listed = await listOf(rae.cookie, id)
+    expect(listed.body.people).toMatchObject([{ id: onOps.userId, name: "Lee Twin", hint: "on ops" }])
+    expect(listed.text).not.toContain("@")
+    await unshare(rae.cookie, id, onOps.userId)
   })
 })
 
@@ -1067,7 +1248,7 @@ describe("where access is asked", () => {
   it("is the same answer for every route of a note somebody may not read as for no note at all", async () => {
     const id = await make(w.op.cookie)
     const routes: Array<[string, string]> = [
-      ["PUT", `/people/${ids.eve}`], ["DELETE", `/people/${ids.eve}`], ["GET", "/changes"], ["GET", "/versions"],
+      ["GET", "/people"], ["PUT", `/people/${ids.eve}`], ["DELETE", `/people/${ids.eve}`], ["GET", "/changes"], ["GET", "/versions"],
       ["POST", "/changes/x/undo"], ["POST", "/versions/x/restore"], ["POST", "/copy"], ["DELETE", "/unplaced/x"],
     ]
     for (const [method, rest] of routes) {

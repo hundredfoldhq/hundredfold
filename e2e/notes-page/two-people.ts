@@ -21,6 +21,19 @@ export function restart(signIn: boolean): void {
   }
 }
 
+/** An owner signed in confirms their own account as the operator's, as Settings does. Every other owner then reads nothing of theirs. */
+export async function confirmOperator(asThem: Page): Promise<void> {
+  const { principal } = (await (await asThem.request.get('/api/auth/state')).json()) as { principal: { user: { id: string } } }
+  const confirmed = await asThem.request.patch('/api/calendar/operator-account', { data: { accountId: principal.user.id, confirm: true } })
+  expect(confirmed.status(), await confirmed.text()).toBe(200)
+}
+
+/** Taken back by the same person, for whatever runs after. */
+export async function unconfirmOperator(asThem: Page): Promise<void> {
+  const shared = await asThem.request.patch('/api/calendar/operator-account', { data: { accountId: null, share: true } })
+  expect(shared.status(), await shared.text()).toBe(200)
+}
+
 async function browserFor(browser: Browser): Promise<Page> {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' })
   await context.addInitScript((theme) => {
@@ -40,15 +53,15 @@ export async function owner(browser: Browser): Promise<Page> {
 }
 
 /**
- * Somebody with an account of their own, an instance owner who came by an invitation. Made once in a run and signed in
+ * Somebody with an account of their own who came by an invitation, an instance owner unless said otherwise. Made once in a run and signed in
  * after that: no second owner can be invited while the operator's account is not confirmed.
  */
-export async function invited(browser: Browser, asOwner: Page, displayName: string): Promise<Page> {
+export async function invited(browser: Browser, asOwner: Page, displayName: string, instanceRole: 'owner' | 'member' = 'owner', mailbox = displayName.split(' ')[0]!.toLowerCase()): Promise<Page> {
   const page = await browserFor(browser)
-  const email = `${displayName.split(' ')[0]!.toLowerCase()}@example.test`
+  const email = `${mailbox}@example.test`
   const password = 'a long made up passphrase'
   if ((await page.request.post('/api/auth/login', { data: { email, password } })).ok()) return page
-  const sent = await asOwner.request.post('/api/people/invites', { data: { email, instanceRole: 'owner' }, headers: { authorization: `Bearer ${gatewayToken()}` } })
+  const sent = await asOwner.request.post('/api/people/invites', { data: { email, instanceRole }, headers: { authorization: `Bearer ${gatewayToken()}` } })
   expect(sent.ok(), await sent.text()).toBe(true)
   const { link } = (await sent.json()) as { link: string }
   const accepted = await page.request.post('/api/auth/invites/accept', { data: { token: link.split('#')[1], displayName, password } })

@@ -14,6 +14,7 @@ remote connector.
 | `GET /api/human-notes/:id` | who may read; a person | details, the caller's role, and the text for the first draw. `apps` is the size of each custom app on the page, `{ width, height }`, in the order of their `app` blocks in the text and without those on the canvas, so that its box is drawn at its size (plan.md, P12). `appStarts` is what the caller alone pressed Start for, `{ app, path }`. `audience` is who can open the note (below). The owner is also told who has it: `people` |
 | `PATCH /api/human-notes/:id` | title: who may edit. `folder`: owner. A person | |
 | `DELETE /api/human-notes/:id`, `POST .../restore` | owner, person | `?forever=1` purges a note that is in Deleted, and is answered 409 for one that is not |
+| `GET /api/human-notes/:id/people` | owner, person | `{ people, others }`: who has the note, `[{ id, name, role }]`, and who it could be given to, `[{ id, name }]`, each with `hint` and `alike` where Sharing says. See Sharing |
 | `PUT` and `DELETE /api/human-notes/:id/people/:userId` | owner, person | `{ role }`, `read` or `edit`, answered `{ note, people }`. See Sharing |
 | `PUT /api/human-notes/:id/access` | owner, person | `{ locked?, openToCompany?, departments? }`. The last two only for an instance owner |
 | `GET .../changes`, `POST .../changes/:changeId/undo` | who may read; who may edit; a person | cut at the caller's `since`. See History |
@@ -57,11 +58,25 @@ token, is answered 404. A board member is answered 403, as on every route that i
 somebody new sees history from then on. Changing a role keeps that point; taking access back and giving it again does not.
 Taking it back waits for nothing, and a share that is still waiting for the note is then not given. Such a share, and one
 whose note was deleted or whose account was disabled while it waited, is answered 409, saying it was not shared. An account that is not
-there or is disabled is answered 404, the owner 409, a deleted note 409, and a note that cannot be opened just now 422
+there, or is not offered to the owner, is answered 404, the owner 409, a deleted note 409, and a note that cannot be opened just now 422
 with `refused: "closed"` and what to do about it. Who loses a note is sent its id once with `action: "gone"`.
 
 A note is shared whole, with the ids and paths of the custom apps in it. Somebody who may use no apps is shown no name, and
 their page is still sent the ids, as they are in the document. That is accepted.
+
+Who the owner is offered, `others` in the list and the only accounts the `PUT` gives a note to, is one rule. An instance
+owner is offered every active account. A member is offered the accounts on the boards they are on, whoever shares a note
+with them now, and the operator, which until the operator's account is confirmed is every instance owner. Never a disabled
+account, the note's owner, or, in the list, anybody who has the note already. What somebody who has it may do can always
+be changed, and it can always be taken back, whoever they are.
+
+Where two names in the list, among those who have the note and those offered, look the same (compared without capitals,
+outer spaces, unseen characters, or the difference between one kind or number of spaces and another, or between the ways a
+letter can be stored), each of them is sent with a `hint`, and no other name is. It holds only what the owner can see already: an
+instance owner is told the email; a member the boards both are on ("on ops"), never one the member is not on, and
+otherwise that it is an owner of this workspace or shares a note with them. Where a member's would be the same for two,
+both are sent `alike: true`: the screen shows them and does not let them be picked, and the `PUT` answers 409. What
+somebody who has the note may do can still be changed, and it can still be taken back.
 
 ## History
 
