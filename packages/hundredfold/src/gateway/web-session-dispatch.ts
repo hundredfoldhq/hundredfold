@@ -11,6 +11,7 @@ import { FILES_DIR } from "../shared/paths.js";
 import { settleSteeredDelivery } from "../sessions/steered-deliveries.js";
 import { settleTurn } from "../sessions/turn/completion.js";
 import { isKeptPrompt, restartedTurn, settleLoginStops } from "../sessions/login-stops.js";
+import { cronAnswerTurn, keepCronAnswerOwed, markCronFireAttempt } from "../sessions/cron-fire.js";
 import { maybeRevertEngineOverride } from "../sessions/engine-override.js";
 import { applyPendingSwitch } from "../sessions/pending-switch-apply.js";
 import { pendingSwitchOfResume } from "../sessions/pending-switch.js";
@@ -123,6 +124,8 @@ async function runQueuedTurn(
   opts: { sessionKey: string; queueItemId?: string; operatorTurn?: boolean; userTurn?: boolean; onAttempt: (token: string) => void },
 ): Promise<void> {
   if (dropWakeWithNothingToSay(session, context, opts.queueItemId)) return;
+  // Asked of the chat as its last turn left it: this turn's own attempt ends the question.
+  const cronAnswer = cronAnswerTurn(session.id, opts.queueItemId);
   const startedAttempt = beginSessionAttempt(session.id, {
     lastActivity: new Date().toISOString(),
     lastError: null,
@@ -133,6 +136,7 @@ async function runQueuedTurn(
     return;
   }
   opts.onAttempt(startedAttempt.attemptToken);
+  if (cronAnswer === "notice") keepCronAnswerOwed(session.id);
   if (isHeartbeatQueueItem(opts.queueItemId)) markHeartbeatTurn(session.id, startedAttempt.attemptToken);
   startDelegatedTurn(startedAttempt, opts.queueItemId);
   recordTurnRequester(startedAttempt, opts.queueItemId);
@@ -147,7 +151,8 @@ async function runQueuedTurn(
   // The turn's progress clock starts with the attempt, not when the runner reaches the engine.
   markTurnOutput(session.id);
   try {
-    await runWebSession(startedAttempt, context, { ...request, attemptToken: startedAttempt.attemptToken, queueItemId: opts.queueItemId });
+    const turn = { ...request, attemptToken: startedAttempt.attemptToken, queueItemId: opts.queueItemId, carriesCronFire: cronAnswer === "wake" };
+    await runWebSession(startedAttempt, context, turn);
   } finally {
     clearTurnOutput(session.id);
   }
@@ -263,6 +268,8 @@ interface WebTurnRequest {
   attachments?: string[];
   /** The queue row this turn runs for: how a self-compaction resume is matched to the switch it carries. */
   queueItemId?: string;
+  /** This turn finishes a scheduled job's run that a restart cut off. */
+  carriesCronFire?: boolean;
 }
 
 /**
@@ -315,11 +322,14 @@ async function runWebSession(
   const employee = liveSession.employee ? orgRegistry(context.getConfig()).get(liveSession.employee) : undefined;
   const currentSession = maybeRevertEngineOverride(liveSession, employee, context.getConfig());
 
-  const cronFire = currentSession.source === "cron" && isKeptPrompt(restartedTurn(turnRequest.queueItemId));
+  // The job's own run, brought back here: by a sign-in, or by the wake after a restart cut it off.
+  const cronFire = turnRequest.carriesCronFire === true
+    || (currentSession.source === "cron" && isKeptPrompt(restartedTurn(turnRequest.queueItemId)));
+  const turnSession = cronFire ? markCronFireAttempt(currentSession) : currentSession;
   const runtimeEngine = engineForTurn(context, session, currentSession, turnRequest.engine, moved);
 
   await runTurn({
-    session: currentSession,
+    session: turnSession,
     attemptToken: turnRequest.attemptToken,
     prompt: turnRequest.prompt,
     typedText: turnRequest.typedText,
