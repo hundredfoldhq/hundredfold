@@ -50,33 +50,36 @@ function backwards(range: Range): boolean {
 }
 
 /** Within one line, which says for itself where its caret is. */
-function followInLine(line: InlineRootElement, range: Range): void {
+function followInLine(line: InlineRootElement, range: Range, asMade: boolean): void {
   const editor = line.inlineEditor
   const caret = editor?.toInlineRange(range)
   if (!caret) return
   const known = editor!.getInlineRange()
   if (caret.index === known?.index && caret.length === known.length) return
   // Setting a selection would make it run forwards.
-  if (backwards(range)) read()
+  if (asMade && backwards(range)) read()
   else editor!.setInlineRange(caret)
 }
 
-/** Puts the editor's selection where the browser's is, if it is not there. */
-function follow(std: BlockStdScope, range: Range): void {
+/**
+ * Puts the editor's selection where the browser's is, if it is not there. `asMade`: which way it was made is kept, by
+ * leaving a backwards one to the editor to read. That takes a moment, which a key about to act does not give.
+ */
+function follow(std: BlockStdScope, range: Range, asMade: boolean): void {
   const line = lineOf(range.startContainer)
-  if (line && line === lineOf(range.endContainer)) return followInLine(line, range)
+  if (line && line === lineOf(range.endContainer)) return followInLine(line, range, asMade)
   const across = std.range.rangeToTextSelection(range)
   const known = std.selection.find(TextSelection)
   if (across ? known?.equals(across) : !known) return
   // Where the browser's is in no place the editor can name, it must not go on with another.
-  if (!across || backwards(range)) read()
+  if (!across || (asMade && backwards(range))) read()
   else std.selection.setGroup('note', [across])
 }
 
 /** Brings the editor's selection to the caret the event is for, if there is one. */
-function act(std: BlockStdScope, event: Event): boolean {
+function act(std: BlockStdScope, event: Event, asMade = false): boolean {
   const range = caretFor(std, event)
-  if (range) follow(std, range)
+  if (range) follow(std, range, asMade)
   return !!range
 }
 
@@ -96,8 +99,9 @@ export class KeysAtCaret extends LifeCycleWatcher {
   private pressing = false
   private stop: (() => void) | undefined
 
+  /** A selection just made keeps its direction: a key with Shift may widen it next. */
   private readonly released = (event: Event) => {
-    act(this.std, event)
+    act(this.std, event, true)
   }
 
   private readonly due = (event: Event) => {

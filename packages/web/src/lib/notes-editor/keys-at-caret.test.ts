@@ -98,6 +98,15 @@ describe('a key acts where the caret is', () => {
     expect(set).not.toHaveBeenCalled()
   })
 
+  it('sets a backwards selection itself where a key is about to act on it', () => {
+    caretAt(7)
+    key('ArrowLeft')
+    document.getSelection()!.setBaseAndExtent(line.firstChild!, 7, line.firstChild!, 4)
+    key('b', words, { ctrlKey: true })
+    expect(held).toEqual({ index: 4, length: 3 })
+    expect(read).not.toHaveBeenCalled()
+  })
+
   it('looks again at the next key after a press is let go', () => {
     caretAt(2)
     press()
