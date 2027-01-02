@@ -61,7 +61,7 @@ const paragraph = (text: Delta, children: Block[] = []): Block => ({ kind: "para
 
 /** What a picture or file is called: by its block, or else, where its bytes are gone, as it was stored. */
 const calledBy = (block: Block & { kind: "image" | "file" }, gone: string | undefined, names: Names): string | undefined =>
-  (block.kind === "image" ? block.caption : block.name) || (gone === undefined ? "" : names[gone])
+  (block.kind === "image" ? block.caption : block.name) || (gone !== undefined && Object.hasOwn(names, gone) ? names[gone] : "")
 
 /** A picture stays a picture. A file becomes a link, which opens it, and one that is not there is named. */
 function fileBlock(block: Block & { kind: "image" | "file" }, names: Names): Block {

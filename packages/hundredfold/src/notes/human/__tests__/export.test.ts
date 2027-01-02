@@ -236,6 +236,8 @@ describe("what is in it when the text cannot carry everything", () => {
       write(doc, "Orchard", "Words.")
       put(doc, "p1", "image", pageCard(doc), { "prop:sourceId": source.picture })
       put(doc, "f1", "attachment", pageCard(doc), { "prop:sourceId": source.figures })
+      // A source is whatever a page wrote there, and no name is looked up for a word every object has.
+      put(doc, "p2", "image", pageCard(doc), { "prop:sourceId": "constructor" })
       const text = new Y.Text()
       const runs: Array<[string, Record<string, unknown>]> = [
         ["See the ", {}], ["figures", { link: `/api/human-notes/${noteId}/files/${encodeURIComponent(source.figures)}#file` }],
@@ -254,6 +256,7 @@ describe("what is in it when the text cannot carry everything", () => {
     const { text } = await exported(editor, noteId)
     expect(text).toContain("Missing picture: Pear tree.png")
     expect(text).toContain("Missing file: figures.pdf")
+    expect(text).not.toContain("native code")
     expect(text).toContain("See the figures (missing file) and the [supplier](https://example.test/supplier) in **bold**")
     expect(text).not.toContain("cannot be shown")
     expect(text).not.toContain("layout of the canvas")
