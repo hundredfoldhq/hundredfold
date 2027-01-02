@@ -204,6 +204,7 @@ test('a link is put in, opened, copied, dragged and pasted', async ({ browser, b
   // The arrows choose it as one thing, and Cmd or Ctrl and Enter opens it.
   await writer.keyboard.press('Home')
   await arrows('ArrowRight', before + 1)
+  await expect.poll(chosen).toEqual([before, 1])
   await writer.keyboard.press('ControlOrMeta+Enter')
   await expect(writer).toHaveURL(new RegExp(`/notes/people/${target}$`))
   await openNote(writer, source)

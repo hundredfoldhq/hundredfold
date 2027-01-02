@@ -235,13 +235,42 @@ export function pasteNoteIntoText(std: BlockStdScope, { address, words }: Pasted
   return true
 }
 
-/** The address of the link the selection is on, where it is on one drawn as a single thing. */
+/** Whether the selection was made from its end towards its start. */
+function backwards({ anchorNode, anchorOffset, focusNode, focusOffset }: Selection): boolean {
+  if (!anchorNode || !focusNode || (anchorNode === focusNode && anchorOffset === focusOffset)) return false
+  const onwards = document.createRange()
+  onwards.setStart(anchorNode, anchorOffset)
+  onwards.setEnd(focusNode, focusOffset)
+  return onwards.collapsed
+}
+
+/**
+ * The selection's place in one line of text: the end that stays and the end that moves. Read from the browser as it is
+ * now, since a key held down is ahead of what the editor has recorded.
+ */
+function endsOf(editor: InlineEditor, selection: Selection): readonly [number, number] | undefined {
+  const { anchorNode, focusNode } = selection
+  if (!editor.rootElement?.contains(anchorNode) || !editor.rootElement.contains(focusNode)) return
+  const range = editor.toInlineRange(selection.getRangeAt(0))
+  if (!range) return
+  const end = range.index + range.length
+  return backwards(selection) ? [end, range.index] : [range.index, end]
+}
+
+/** The address of the link drawn as a single thing at this place in a line of text. */
+function linkAt(editor: InlineEditor, index: number): string | undefined {
+  const found = editor.getDeltasByInlineRange({ index, length: 1 })
+    .find(([, at]) => at.index <= index && index < at.index + at.length)?.[0]
+  return found && isBare(found as Parameters<typeof isBare>[0]) ? (found.attributes as { link: string }).link : undefined
+}
+
+/** The address of the link the selection is on, where it is on one and nothing else. */
 function chosenLink(std: BlockStdScope): string | undefined {
   const editor = textAtSelection(std)
-  const range = editor?.getInlineRange()
-  if (!editor || range?.length !== 1) return
-  const chosen = editor.getDeltasByInlineRange(range).find(([, at]) => at.index <= range.index && range.index < at.index + at.length)?.[0]
-  return chosen && isBare(chosen as Parameters<typeof isBare>[0]) ? (chosen.attributes as { link: string }).link : undefined
+  const selection = document.getSelection()
+  const ends = editor && selection ? endsOf(editor, selection) : undefined
+  if (!editor || !ends || Math.abs(ends[1] - ends[0]) !== 1) return
+  return linkAt(editor, Math.min(...ends))
 }
 
 /** Cmd or Ctrl and Enter opens the link the selection is on. */
@@ -252,20 +281,6 @@ function opensChosen(std: BlockStdScope, event: KeyboardEvent): boolean {
   if (!target || !links) return false
   links.open(target, false)
   return true
-}
-
-function linkAt(editor: InlineEditor, index: number): boolean {
-  return editor.getDeltasByInlineRange({ index, length: 1 })
-    .some(([delta, at]) => at.index <= index && index < at.index + at.length && isBare(delta as Parameters<typeof isBare>[0]))
-}
-
-/** Whether the selection was made from its end towards its start. */
-function backwards({ anchorNode, anchorOffset, focusNode, focusOffset }: Selection): boolean {
-  if (!anchorNode || !focusNode || (anchorNode === focusNode && anchorOffset === focusOffset)) return false
-  const onwards = document.createRange()
-  onwards.setStart(anchorNode, anchorOffset)
-  onwards.setEnd(focusNode, focusOffset)
-  return onwards.collapsed
 }
 
 /** Sets the selection from one place in a line of text to another, keeping which end moves. */
@@ -283,19 +298,6 @@ function oneStep(event: KeyboardEvent): number {
   if (!event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return 0
   if (event.key === 'ArrowLeft') return -1
   return event.key === 'ArrowRight' ? 1 : 0
-}
-
-/**
- * The selection's place in one line of text: the end that stays and the end that moves. Read from the browser as it is
- * now, since a key held down is ahead of what the editor has recorded.
- */
-function endsOf(editor: InlineEditor, selection: Selection): readonly [number, number] | undefined {
-  const { anchorNode, focusNode } = selection
-  if (!editor.rootElement?.contains(anchorNode) || !editor.rootElement.contains(focusNode)) return
-  const range = editor.toInlineRange(selection.getRangeAt(0))
-  if (!range) return
-  const end = range.index + range.length
-  return backwards(selection) ? [end, range.index] : [range.index, end]
 }
 
 /**
