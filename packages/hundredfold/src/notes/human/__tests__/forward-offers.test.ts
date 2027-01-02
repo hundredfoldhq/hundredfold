@@ -135,6 +135,44 @@ describe("the letters that stood twice", () => {
     return { places, given, from, to, textOf }
   }
 
+  /** "abcdef" in one paragraph and others like it, with what the records say was copied from where to where. */
+  function moved(copies: (at: (block: string, from: number) => UnitId) => (UnitId | number)[][], ...others: string[]) {
+    const doc = new Y.Doc()
+    writeStart(doc)
+    const blocks = ["from", ...others]
+    blocks.forEach((block, i) => put(doc, block, "abcdef", blocks[i - 1]))
+    const textOf = (block: string) => (doc.getMap("blocks").get(block) as Y.Map<unknown>).get("prop:text") as Y.Text
+    const at = (block: string, from: number): UnitId => {
+      const { client, clock } = textOf(block)._start!.id
+      return [client, clock + from]
+    }
+    const record = { by: { person: "user:ann" }, record: { steps: [], replaced: [], copies: copies(at).map((copy) => copy.flat()) } }
+    const places = new Places(doc, () => [record as unknown as Recorded])
+    const given = {
+      added: [], sent: new Uint8Array(), deletes: new Map(), oneAction: true, returning: false,
+      taken: { late: [], unseen: new Set<string>(), words: [{ id: at("from", 0), text: "abcdef" }] },
+    }
+    return { places, given, at, textOf }
+  }
+
+  it("are paired stretch by stretch where two that stand side by side went to different places", () => {
+    // Each half went to the other half of the second paragraph.
+    const { places, given, at } = moved((at) => [[at("from", 0), at("to", 3), 3], [at("from", 3), at("to", 0), 3]], "to")
+    expect(leftOfTwo(places, given, [])).toEqual([[...at("from", 0), ...at("to", 3), 3], [...at("from", 3), ...at("to", 0), 3]])
+  })
+
+  it("are paired no further than what was copied, where nothing was made of the rest", () => {
+    const { places, given, at } = moved((at) => [[at("from", 0), at("to", 0), 3]], "to")
+    expect(leftOfTwo(places, given, [])).toEqual([[...at("from", 0), ...at("to", 0), 3]])
+  })
+
+  it("are paired from where a further copy begins, part of the way along a stretch", () => {
+    const { places, given, at, textOf } = moved((at) => [[at("from", 0), at("to", 0), 6], [at("from", 2), at("third", 2), 4]], "to", "third")
+    // The first copy has gone, so only the letters that were copied again stand anywhere else.
+    textOf("to").delete(0, 6)
+    expect(leftOfTwo(places, given, [])).toEqual([[...at("from", 2), ...at("third", 2), 4]])
+  })
+
   it("are each paired with the copy that stays", () => {
     const { places, given, from, to } = copied()
     expect(leftOfTwo(places, given, [])).toEqual([[...from, ...to, 3]])
