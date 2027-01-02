@@ -1,6 +1,6 @@
 // The canvas of a note, on a real gateway. Every word is made up.
 import { expect, test, type Browser, type Page } from '@playwright/test'
-import { intoNotes, newOwnNote, open } from '../notes-tabs/notes-app'
+import { drag as dragTab, intoNotes, newOwnNote, open, pane, sidebar } from '../notes-tabs/notes-app'
 
 const SHOTS = process.env.HUNDREDFOLD_VERIFY_SHOTS
 const tabOf = (page: Page) => page.locator('[data-note-tab]').filter({ visible: true })
@@ -206,6 +206,10 @@ const onCanvas = (page: Page) => page.evaluate(() => {
   }
 })
 
+/** A card just made takes a moment to be ready for keys. */
+const typingStarts = (page: Page) =>
+  expect.poll(() => page.evaluate(() => (document.activeElement as HTMLElement | null)?.isContentEditable)).toBe(true)
+
 test('deleting a frame takes the arrows joined to what was in it, and undo and redo agree', async ({ browser }) => {
   test.setTimeout(120_000)
   const first = await open(browser, { person: true })
@@ -228,7 +232,7 @@ test('deleting a frame takes the arrows joined to what was in it, and undo and r
   await draw('Arrow', [500, 550], [620, 550])
   await draw('Arrow', [700, 550], [1100, 550])
   await page.mouse.dblclick(520, 680)
-  await page.waitForTimeout(500)
+  await typingStarts(page)
   await page.keyboard.type('Sow in May.')
   await page.keyboard.press('Escape')
   await page.mouse.click(1300, 760)
@@ -468,7 +472,7 @@ test('the keys the bar names pick their tools, and the highlighter has none', as
   await expect(bar(page)).toBeVisible()
   // In a card, the same keys are letters.
   await page.mouse.dblclick(900, 600)
-  await page.waitForTimeout(500)
+  await typingStarts(page)
   await page.keyboard.type('sP vase')
   await expect(tabOf(page).locator('affine-edgeless-note').filter({ hasText: 'sP vase' })).toBeVisible()
   expect(await chosen()).toBe('Select')
@@ -640,5 +644,157 @@ test('where the canvas cannot be fetched the page stays, and it is said', async 
   await page.keyboard.type(' Still here.')
   await expect(tabOf(page).locator('affine-paragraph').first()).toContainText('Still here.')
   await expect(tabOf(page).locator('[data-note-saving]')).toHaveText('Saved')
+  await first.context.close()
+})
+
+// One thing after another with no click between, with the mouse as fast as a test moves it and as slow as a hand: a text
+// left selected by one would take the next for the browser's own drag, and it would break off.
+for (const pace of ['quick', 'slow'] as const) {
+  test(`frame, shape, arrow and pen are each drawn whole, ${pace}`, async ({ browser }) => {
+    test.setTimeout(240_000)
+    const first = await open(browser, { person: true })
+    const page = first.page
+    await written(page, 'Beds', 'Sow in May.')
+    await asCanvas(page)
+    // Words typed in a card, then left.
+    await page.mouse.dblclick(520, 680)
+    await typingStarts(page)
+    await page.keyboard.type('Beans.')
+    await page.keyboard.press('Escape')
+    await bar(page).getByRole('button', { name: 'Select', exact: true }).click()
+    await page.mouse.click(1300, 780)
+    const pull = async (tool: 'Arrow' | 'Frame' | 'Shape' | 'Pen', from: [number, number], to: [number, number]) => {
+      await bar(page).getByRole('button', { name: tool }).click()
+      await page.keyboard.press('Escape')
+      await page.mouse.move(...from)
+      await page.mouse.down()
+      for (let step = 1; step <= 10; step++) {
+        await page.mouse.move(from[0] + (to[0] - from[0]) * step / 10, from[1] + (to[1] - from[1]) * step / 10)
+        if (pace === 'slow') await page.waitForTimeout(60)
+      }
+      await page.mouse.up()
+      await page.waitForTimeout(300)
+      expect(await page.evaluate(() => String(document.getSelection())), `after ${tool}`).toBe('')
+    }
+    /** The width and height of the newest thing of a kind, as stored. */
+    const size = (kind: 'connector' | 'shape' | 'brush' | 'frame') => page.evaluate((wanted) => {
+      const { gfx } = document.querySelector('[data-note-tab] affine-edgeless-root') as unknown as { gfx: { gfxElements: { type?: string; flavour?: string; xywh: string }[] } }
+      const made = gfx.gfxElements.filter((one) => one.type === wanted || one.flavour === `affine:${wanted}`).at(-1)
+      return made ? (JSON.parse(made.xywh) as number[]).slice(2).map(Math.round) : []
+    }, kind)
+    // Some start on the words of the card, and the frame comes straight after one of those.
+    for (const [tool, kind, from, to] of [
+      ['Arrow', 'connector', [760, 700], [1140, 580]],
+      ['Frame', 'frame', [380, 470], [1000, 800]],
+      ['Shape', 'shape', [540, 690], [720, 780]],
+      ['Frame', 'frame', [360, 450], [1060, 820]],
+      ['Pen', 'brush', [560, 690], [700, 580]],
+      ['Frame', 'frame', [340, 430], [1080, 840]],
+    ] as const) {
+      await pull(tool, [from[0], from[1]], [to[0], to[1]])
+      const [width, height] = await size(kind)
+      expect(width, `${tool} width`).toBeGreaterThan(Math.abs(to[0] - from[0]) * 0.8)
+      expect(height, `${tool} height`).toBeGreaterThan(Math.abs(to[1] - from[1]) * 0.6)
+    }
+    await first.context.close()
+  })
+}
+
+test('any tool straight after another is drawn to the end, with a slow mouse', async ({ browser }) => {
+  test.setTimeout(240_000)
+  const first = await open(browser, { person: true })
+  const page = first.page
+  await written(page, 'Beds', 'Sow the beans in May, along the south wall.')
+  await asCanvas(page)
+  await page.mouse.click(1300, 780)
+  // A press the browser took for its own drag never lets go on the page.
+  await page.evaluate(() => {
+    const seen = { released: 0, dragged: 0 }
+    Object.assign(window, { seen })
+    window.addEventListener('pointerup', () => { seen.released += 1 }, { capture: true })
+    window.addEventListener('dragstart', (event) => { if (!event.defaultPrevented) seen.dragged += 1 })
+  })
+  const keys = { Arrow: 'c', Shape: 's', Pen: 'p', Frame: 'f', Select: 'v', Eraser: 'e' }
+  const pull = async (tool: keyof typeof keys, from: [number, number], to: [number, number], after: string) => {
+    await page.keyboard.press(keys[tool])
+    const before = await page.evaluate(() => (window as unknown as { seen: { released: number } }).seen.released)
+    await page.mouse.move(...from)
+    await page.mouse.down()
+    for (let step = 1; step <= 6; step++) {
+      await page.mouse.move(from[0] + (to[0] - from[0]) * step / 6, from[1] + (to[1] - from[1]) * step / 6)
+      await page.waitForTimeout(40)
+    }
+    await page.mouse.up()
+    await page.waitForTimeout(100)
+    const now = await page.evaluate(() => ({ ...(window as unknown as { seen: { released: number; dragged: number } }).seen, text: String(document.getSelection()) }))
+    expect(now, after).toEqual({ released: before + 1, dragged: 0, text: '' })
+  }
+  const tools = ['Arrow', 'Shape', 'Pen', 'Frame', 'Select'] as const
+  let at = 0
+  for (const one of tools) {
+    for (const next of [...tools, 'Eraser' as const]) {
+      // Across the card's words and the room beside it, a little further along each time.
+      const x = 380 + (at++ % 10) * 30
+      await pull(one, [x, 520], [x + 260, 720], `${one} before ${next}`)
+      await pull(next, [x + 40, 700], [x + 300, 540], `${next} after ${one}`)
+    }
+  }
+  await first.context.close()
+})
+
+test('beside a canvas, the fields of the rest of the app keep their keys and the app its shortcuts', async ({ browser, browserName }) => {
+  test.setTimeout(180_000)
+  const first = await open(browser, { person: true })
+  const page = first.page
+  await written(page, 'Beds', 'Sow the beans in May.')
+  // The note beside the chat, as a canvas.
+  await dragTab(page, page.locator('[data-pane-tab-id^="note:"]').filter({ visible: true }).last(), pane(page, first.chat), { x: 0.92, y: 0.4 })
+  await expect(page.locator(`[data-chat-pane-session="${first.chat}"]`)).toBeVisible()
+  await asCanvas(page)
+  const note = () => page.evaluate(() => {
+    const host = document.querySelector('[data-note-tab] editor-host') as unknown as { std: { store: { spaceDoc: { getMap(name: string): { toJSON(): unknown } } } } }
+    return JSON.stringify(host.std.store.spaceDoc.getMap('blocks').toJSON())
+  })
+  // The card is chosen, and the pointer is left resting on the canvas: the editor is then listening.
+  const card = (await tabOf(page).locator('affine-edgeless-note').boundingBox())!
+  const over: [number, number] = [card.x + card.width / 2, card.y + card.height / 2]
+  await page.mouse.click(...over)
+  const before = await note()
+
+  const composer = page.locator(`[data-chat-grid-pane="${first.chat}"] textarea`)
+  const search = sidebar(page).getByLabel('Search all notes')
+  const palette = page.getByRole('dialog').getByRole('textbox')
+  for (const [what, field] of [['the composer', composer], ['Search all notes', search]] as const) {
+    // Reached without the pointer leaving the canvas, as by a key of the app's.
+    await field.focus()
+    await page.mouse.move(over[0] + 5, over[1] + 5)
+    await page.keyboard.type('beans')
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('Delete')
+    await expect(field, what).toHaveValue('bean')
+    // Headless WebKit on Linux pastes nothing from the keyboard.
+    if (browserName !== 'webkit') {
+      await page.keyboard.press('ControlOrMeta+a')
+      await page.keyboard.press('ControlOrMeta+x')
+      await expect(field, what).toHaveValue('')
+      await page.keyboard.press('ControlOrMeta+v')
+      await expect(field, what).toHaveValue('bean')
+      await page.keyboard.press('ControlOrMeta+a')
+      await page.keyboard.press('ControlOrMeta+c')
+      await page.keyboard.press('End')
+      await page.keyboard.press('ControlOrMeta+v')
+      await expect(field, what).toHaveValue('beanbean')
+    }
+    await page.keyboard.press('ControlOrMeta+k')
+    await expect(palette, what).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(palette, what).toHaveCount(0)
+    await field.fill('')
+  }
+  expect(await note()).toBe(before)
+  // Back on the canvas, it takes keys again.
+  await page.mouse.click(over[0], over[1] + 200)
+  await page.keyboard.press('s')
+  await expect(bar(page).locator('[aria-pressed="true"]')).toHaveAttribute('aria-label', 'Shape')
   await first.context.close()
 })
