@@ -63,7 +63,7 @@ export interface FrameError {
 }
 
 export type ToFrame =
-  | { type: 'load'; appId: string; name: string; source: string; task: FrameTask; state: HostState; look: FrameLook; keys: FrameKeys; storage: FrameStorage }
+  | { type: 'load'; appId: string; name: string; source: string; task: FrameTask; inNote: boolean; state: HostState; look: FrameLook; keys: FrameKeys; storage: FrameStorage }
   | { type: 'path'; path: string }
   /** The focus that was taken from the frame is its own again: what had it in there may have it back. */
   | { type: 'refocus' }

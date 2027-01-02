@@ -16,6 +16,8 @@ import { NoteUnavailable } from "../note-unavailable"
 import { HUMAN_NOTES_KEY } from "../people"
 import { NoteUndoRedo } from "../undo-redo"
 import { AgentChanges } from "./agent-changes"
+import { useAppDrop } from "./apps/use-app-drop"
+import { useNoteApps } from "./apps/use-note-apps"
 import { copyNote, openNote, restoreNote, type OpenedNote } from "./api"
 import { EditorHost } from "./editor-host"
 import { NoteMessages, savingLine } from "./messages"
@@ -274,13 +276,13 @@ function useHeader(): HTMLElement {
 }
 
 /** The first drawing: what the reader has until the editor has drawn the note itself. */
-function FirstDraw({ title, markdown, at }: { title: ReactNode; markdown: string | null | undefined; at: Ref<HTMLDivElement> }) {
+function FirstDraw({ title, data, at }: { title: ReactNode; data: OpenedNote | undefined; at: Ref<HTMLDivElement> }) {
   // The editor always has room for a scrollbar, so this does too, and the words do not move sideways.
   return (
     <div ref={at} data-note-words className="absolute inset-0 overflow-y-scroll">
       <div className={`${NOTE_COLUMN} pb-2 pt-4`}>{title}</div>
       <div className={`${NOTE_COLUMN} pb-10`}>
-        <NoteWords markdown={markdown} />
+        <NoteWords markdown={data?.markdown} apps={data?.apps} />
       </div>
     </div>
   )
@@ -323,10 +325,12 @@ function Body(props: BodyProps) {
   const words = useRef<HTMLDivElement>(null)
   const holder = useKeeping(onKeep)
   const header = useHeader()
+  const { apps, drawn: drawnApps } = useNoteApps(session.noteId, data?.appStarts)
+  const drop = useAppDrop(state.write, apps)
   const { title, field } = useTitleField(props)
   return (
     // Holds the focus while an editor is replaced, so that what is typed then is not taken for the app's shortcuts.
-    <div ref={holder} data-note-body tabIndex={-1} className="relative min-h-0 flex-1 outline-none focus-visible:!shadow-none focus-visible:!outline-none" onKeyDown={keepKeys} onClickCapture={pictures.onClickCapture}>
+    <div ref={holder} data-note-body {...drop} tabIndex={-1} className="relative min-h-0 flex-1 outline-none focus-visible:!shadow-none focus-visible:!outline-none" onKeyDown={keepKeys} onClickCapture={pictures.onClickCapture}>
       {pictures.shown}
       {live && (
         <EditorHost
@@ -336,6 +340,7 @@ function Body(props: BodyProps) {
           dark={dark}
           files={session.files}
           header={header}
+          apps={apps}
           onUnplaced={session.unplaced}
           onEditor={(editor) => { state.setEditor(editor); if (!editor) state.setStanding(null) }}
           onLeaving={waiting.start}
@@ -345,9 +350,10 @@ function Body(props: BodyProps) {
         />
       )}
       {live && createPortal(field, header)}
+      {drawnApps}
       {!(live && drawn) && (
         <div onClick={(event) => clickedWords(state, waiting, words.current?.scrollTop ?? 0)(event)}>
-          <FirstDraw at={words} markdown={data?.markdown} title={live ? <><SeenTitle><NoteTitle value={title} /></SeenTitle><NoteReaders data={data} /></> : field} />
+          <FirstDraw at={words} data={data} title={live ? <><SeenTitle><NoteTitle value={title} /></SeenTitle><NoteReaders data={data} /></> : field} />
         </div>
       )}
       <WaitingWords {...waiting} />

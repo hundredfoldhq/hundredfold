@@ -100,7 +100,7 @@ function insertComment(
      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL)`,
   ).run(comment.id, comment.workItemId, comment.parentCommentId, comment.authorKind, comment.author, comment.body, comment.createdAt);
   recordText(db, { kind: 'comment', ref: comment.id }, null, [comment.body], input.writers);
-  recordCommentMeta(db, comment.id, { sessionId: comment.sessionId, repliedToId: comment.repliedToId, userId: input.userId });
+  recordCommentMeta(db, comment.id, { sessionId: comment.sessionId, repliedToId: comment.repliedToId, userId: input.userId, marksOf: input.marksOf });
   appendWorkItemEvent({
     workItemId: comment.workItemId,
     kind: 'comment_added',

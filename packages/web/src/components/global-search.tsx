@@ -19,6 +19,7 @@ import { useCommandMode } from "./global-search/use-command"
 import { useFollowSelection } from "./global-search/use-follow-selection"
 import { useGlobalSearch } from "./global-search/use-global-search"
 import { useListSelection } from "./global-search/use-list-selection"
+import { useNamedRecents } from "./global-search/use-named-recents"
 import { literalSearchKeyLabel } from "./global-search/literal-search-key"
 import { useSearchKeyboard } from "./global-search/use-search-keyboard"
 import { openSearchResult } from "./global-search/static-pages"
@@ -158,10 +159,11 @@ export function GlobalSearch({ initialOpen = false, initialMode, initialScope, i
   const fieldText = commandFilter(query)
   const argument = verb ? fieldText.trim() : ""
   const typing = !commandsMode && query.trim().length > 0
+  const named = useNamedRecents(recents, open)
   const search = useGlobalSearch({ query: commandsMode ? "" : query, scope, literal })
   const rows = useMemo(
-    () => (typing ? [...resultRows(search.data?.results), ...appRows(search.data?.apps)] : recentRows(scope ? recents.filter(item => item.type === scope) : recents)),
-    [typing, search.data, recents, scope],
+    () => (typing ? [...resultRows(search.data?.results), ...appRows(search.data?.apps)] : recentRows(scope ? named.filter(item => item.type === scope) : named)),
+    [typing, search.data, named, scope],
   )
   const available = useAvailableCommands()
   // A search over everything lists the commands it names above its results. One narrowed to a kind is over that kind.

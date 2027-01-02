@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { searchGlobal, type GlobalSearchWire, type SearchKind } from "@/lib/search-api"
 
+export const GLOBAL_SEARCH_KEY = ["global-search"] as const
+
 /** Matches the Todos filter bar, so the two search boxes feel like one thing. */
 const DEBOUNCE_MS = 250
 
@@ -38,10 +40,15 @@ export function useGlobalSearch({ query, scope, literal }: GlobalSearchRequest) 
   const settled = useDebouncedQuery(query)
   const text = settled.trim()
   return useQuery<GlobalSearchWire>({
-    queryKey: ["global-search", text, scope ?? null, literal],
+    queryKey: [...GLOBAL_SEARCH_KEY, text, scope ?? null, literal],
     queryFn: ({ signal }) => searchGlobal({ q: text, ...(scope ? { scope } : {}), literal }, signal),
     enabled: text.length > 0,
     placeholderData: keepPreviousData,
+    // An answer can name a person's notes, and what may be read of them can change at any moment: it is asked each time,
+    // and none is held once it is off the screen (FR-032).
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: "always",
     // A query the grammar rejects is a 400 the operator has to fix, not a
     // transient failure worth asking again for.
     retry: false,
