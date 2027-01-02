@@ -3,12 +3,14 @@ import { parseSelectedSession } from '@/components/chat/chat-route-helpers'
 import { PAGE_ROUTE_ELEMENTS } from '@/components/shell/page-routes'
 import { tabForLocation } from '@/components/shell/tabs/registry'
 import { InTab } from '@/components/shell/in-tab'
+import { useHeaderHasBack } from '@/components/phone-stack/phone-screen'
 import { CONSOLES_VIEW, CHATS_VIEW, viewOf } from '@/components/phone-stack/stack'
 import { APP_ROUTES } from '@/lib/app-routes'
 import { newChatTabId, parseDocTabId, parseNewChatTabId, parseTodoTabId, todoBoardTabId } from '@/routes/chat/layout/tab-kind'
 import { ChatScreen, type ChatScreenProps } from './chat-screen'
 import { DocScreen, type DocScreenProps } from './doc-screen'
 import { ListScreen } from './list-screen'
+import { PhoneNavBar, UNDER_NAV_BAR } from './phone-nav-bar'
 
 const namedIn = (state: unknown): string | null => {
   const named = (state as { screen?: unknown } | null)?.screen
@@ -44,13 +46,19 @@ function docAt(pathname: string, search: string, state: unknown): DocScreenProps
 const REST = APP_ROUTES.filter((route) => route.id !== 'chat' && route.id !== 'more')
 
 function OtherRoute() {
+  const pushed = useHeaderHasBack()
   return (
-    <InTab>
-      <Routes>
-        {REST.map((route) => <Route key={route.id} path={route.path} element={PAGE_ROUTE_ELEMENTS[route.id]} />)}
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </InTab>
+    <div className="relative flex h-full min-h-0 flex-col">
+      {pushed ? <PhoneNavBar title={null} compose={false} /> : null}
+      <div className={pushed ? `flex min-h-0 flex-1 flex-col overflow-y-auto ${UNDER_NAV_BAR}` : 'flex min-h-0 flex-1 flex-col overflow-y-auto'}>
+        <InTab>
+          <Routes>
+            {REST.map((route) => <Route key={route.id} path={route.path} element={PAGE_ROUTE_ELEMENTS[route.id]} />)}
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </InTab>
+      </div>
+    </div>
   )
 }
 

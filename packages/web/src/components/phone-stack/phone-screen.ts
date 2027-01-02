@@ -16,6 +16,11 @@ export interface PhoneScreen {
 
 export const PhoneScreenContext = createContext<PhoneScreen | null>(null)
 
+/** Whether the screen's header carries the back control, so that a page draws none of its own. */
+export function useHeaderHasBack(): boolean {
+  return (useContext(PhoneScreenContext)?.depth ?? 0) > 0
+}
+
 /** The screen this is drawn in, or null outside the phone's stack. */
 export function usePhoneScreen(): PhoneScreen | null {
   return useContext(PhoneScreenContext)

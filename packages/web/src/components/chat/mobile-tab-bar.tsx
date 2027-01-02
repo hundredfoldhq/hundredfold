@@ -76,13 +76,15 @@ export function MobileTabBar({ showing, swaps = false }: {
     >
       {navigation.mobileItems.map((item) => {
         const isActive = isTabActive(item, pathname, navigation, surface, showing)
+        // More is a sheet over the screen, with an entry of its own for Back to close.
+        const swapped = swaps && item.id !== MORE_NAV_ITEM.id
         const Icon = item.icon
         return (
           <Link
             key={item.id}
-            to={swaps ? item.href : item.to ?? item.href}
+            to={swapped ? item.href : item.to ?? item.href}
             state={item.state}
-            replace={swaps}
+            replace={swapped}
             viewTransition={!swaps && pageTransitions()}
             aria-label={item.label}
             aria-current={isActive ? "page" : undefined}

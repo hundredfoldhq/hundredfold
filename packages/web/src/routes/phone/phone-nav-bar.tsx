@@ -79,7 +79,8 @@ function useSideTracks() {
  * It floats over the top of the screen, which leaves room for it.
  */
 export function PhoneNavBar({ title, subtitle, chatId = null, menu, compose = true }: {
-  title: string
+  /** Null where the body below names itself and brings its own actions: the bar is then the back control. */
+  title: string | null
   subtitle?: string
   /** The chat the screen shows, whose Todos are linked under the title. */
   chatId?: string | null
@@ -87,7 +88,8 @@ export function PhoneNavBar({ title, subtitle, chatId = null, menu, compose = tr
   compose?: boolean
 }) {
   const { setBackControl, setActions, sideTrack } = useSideTracks()
-  const shown = title || 'Untitled'
+  const shown = title ?? ''
+  const untitled = title === '' ? 'Untitled' : shown
   const titleEntering = useTitleArrival(shown, true, chatId)
   return (
     <div
@@ -107,7 +109,7 @@ export function PhoneNavBar({ title, subtitle, chatId = null, menu, compose = tr
         <div className="pointer-events-none flex min-w-0 flex-col items-center">
           {/* Where focus goes on a push: the screen's heading, unless its body brings its own. */}
           <span data-title-enter={titleEntering || undefined} className="max-w-full truncate text-center text-body font-[var(--weight-semibold)] text-[var(--text-primary)]">
-            {shown}
+            {untitled}
           </span>
           {/* The employee, and the session's main Todo with a "+N" for the rest, on one line. */}
           <div className="pointer-events-auto flex max-w-full min-w-0 items-center justify-center gap-1.5">

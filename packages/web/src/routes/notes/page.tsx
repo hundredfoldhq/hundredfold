@@ -21,6 +21,7 @@ import {
 } from "./notes-route"
 import type { NoteDocument, NoteFolder, NoteSummary } from "./types"
 import { notesIn } from "./visible-notes"
+import { useHeaderHasBack, usePhoneScreen } from "@/components/phone-stack/phone-screen"
 
 const narrowWindowQuery = () => `(max-width: ${tabLayoutMinWidth() - 1}px)`
 
@@ -81,6 +82,9 @@ function restorableLocation({ notes, folders }: { notes: NoteSummary[]; folders:
 
 export function NotePage() {
   const { stacked, showList } = useNotesShell()
+  // A screen of the phone's stack: its address is what it shows, and its header goes back.
+  const screen = usePhoneScreen()
+  const headerBack = useHeaderHasBack()
   const isDark = useIsDark()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -103,7 +107,8 @@ export function NotePage() {
 
   // A real page load or back-forward (POP) to bare /notes reopens what was last open. A menu press, which pushes or
   // replaces the entry, is meant to land on the folders home, so it does not.
-  const restorePending = useRef(navigationType === "POP" && !listOpen)
+  // Never in the phone's stack: a covered or cold-started screen gets a POP, and the list under a note must stay the list.
+  const restorePending = useRef(!screen && navigationType === "POP" && !listOpen)
 
   // Persist the current location so a later fresh visit can restore it. Bare /notes waits for the restore to have
   // read the memory, since persisting it forgets what was there.
@@ -176,7 +181,7 @@ export function NotePage() {
       key={documentQuery.data.note.path}
       note={documentQuery.data.note}
       isDark={isDark}
-      onBack={stacked ? returnToList : undefined}
+      onBack={stacked && !headerBack ? returnToList : undefined}
       backLabel={folderTitle}
       onShowList={showList}
       onSaved={acceptSavedNote}
@@ -202,7 +207,7 @@ export function NotePage() {
         onSelect={selectNote}
         onCreate={() => { void createNewNote() }}
         createError={createNote.error}
-        onBack={returnToFolders}
+        onBack={headerBack ? undefined : returnToFolders}
       />
     )
   }

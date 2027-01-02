@@ -76,7 +76,7 @@ export function ListScreen({ consoles }: { consoles: boolean }) {
   const pushed = screen.depth > 0
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {pushed ? <PhoneNavBar title={consoles ? 'Consoles' : 'Chats'} /> : null}
+      {pushed ? <PhoneNavBar title={null} compose={false} /> : null}
       <div className={pushed ? `flex min-h-0 flex-1 flex-col ${UNDER_NAV_BAR}` : 'flex min-h-0 flex-1 flex-col'}>
         {/* Under a header the safe area is the header's. */}
         <div className={pushed ? 'min-h-0 flex-1 overflow-hidden [--safe-top:0px]' : 'min-h-0 flex-1 overflow-hidden'}>
