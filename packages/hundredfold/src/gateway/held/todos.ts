@@ -29,6 +29,8 @@ import {
 } from "../../work-items/store.js";
 import { BLOCK_KINDS } from "../../work-items/blocks.js";
 import { TransitionError, transition } from "../../work-items/transitions.js";
+import { DepartmentArchivedError } from "../../work-items/department-archive.js";
+import { TodoDateOrderError } from "../../work-items/start-date.js";
 import { workItemTreePayload } from "../work-item-payload.js";
 import { readStartAtField, readStoredDate, readWorkItemQueryParams } from "../work-item-query.js";
 import { readJsonBody } from "../http-helpers.js";
@@ -188,6 +190,8 @@ const ANSWERS: readonly Answer[] = [
   // Without the Todo the key first made: its person may no longer read it.
   [WorkItemCreateIdempotencyConflictError, (held, err: WorkItemCreateIdempotencyConflictError) => void json(held.res, { error: err.message, code: "todo_create_idempotency_conflict" }, 409)],
   [WorkItemCommentError, (held, err: WorkItemCommentError) => void json(held.res, { error: err.message }, err.code === "comment-not-found" ? 404 : 409)],
+  [DepartmentArchivedError, (held, err: DepartmentArchivedError) => void json(held.res, { error: err.message, code: "todo_department_archived", department: err.department }, 409)],
+  [TodoDateOrderError, (held, err: TodoDateOrderError) => void json(held.res, { error: err.message, code: "todo_invalid_patch" }, 400)],
   [ProjectError, (held, err: ProjectError) => { const answer = projectErrorAnswer(err)!; json(held.res, answer.body, answer.status); }],
   [TransitionError, (held, err: TransitionError) => (err.code === "not-found" ? notFound(held.res) : void json(held.res, { error: err.message }, err.code === "human-required" || err.code === "self-review-banned" ? 403 : 409))],
 ];
