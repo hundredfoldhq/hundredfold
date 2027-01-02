@@ -14,8 +14,7 @@ import type { Stated } from "./change-record.js"
 import {
   addCopy,
   build,
-  differences,
-  formatTexts,
+  formatAs,
   insertTexts,
   linkStretches,
   live,
@@ -23,7 +22,6 @@ import {
   UNMARKED,
   unitKey,
   units,
-  type Formatting,
   type Sequence,
 } from "./change-values.js"
 import {
@@ -263,26 +261,12 @@ function putIn(seq: Sequence, want: Wanted[], kept: Map<number, number>, to: Wri
   for (const i of missing) addCopy(to.stated.copies, want[i].id, [fresh[i].client, fresh[i].clock])
 }
 
-/** Formats what stayed as it was formatted, neighbours that need the same together. */
-function reformat(text: Y.Text, want: Wanted[]): void {
-  const apart = differences()
-  const changes = [...units(text, live)].map((unit, i) => apart(want[i].attributes, unit.attributes))
-  const stretches: Formatting[] = []
-  for (let i = 0; i < changes.length; ) {
-    let end = i + 1
-    while (end < changes.length && isDeepStrictEqual(changes[end], changes[i])) end++
-    if (Object.keys(changes[i]).length) stretches.push({ at: i, length: end - i, attributes: changes[i] })
-    i = end
-  }
-  formatTexts(text, stretches)
-}
-
 function putUnits(seq: Sequence, runs: PriorRun[], to: Writing): void {
   const want = wantedOf(runs)
   const { kept, length } = stillThere(seq, want, to.follow)
   takeOut(seq, length, new Set(kept.values()))
   putIn(seq, want, kept, to)
-  if (seq instanceof Y.Text) reformat(seq, want)
+  if (seq instanceof Y.Text) formatAs(seq, want)
 }
 
 /** Whether `prior` can be written into what is there, without putting anything new in its place. */
