@@ -183,7 +183,7 @@ test('a link is put in, opened, copied, dragged and pasted', async ({ browser, b
   // Shift and the arrows take it in as one character, from either side.
   const chosen = () => writer.evaluate(() => {
     const host = document.querySelector('editor-host') as unknown as { std: { selection: { value: { from?: { index: number; length: number } }[] } } }
-    const { index, length } = host.std.selection.value[0].from!
+    const { index, length } = host.std.selection.value[0]?.from ?? { index: -1, length: -1 }
     return [index, length]
   })
   const before = 'Start with '.length
@@ -200,6 +200,35 @@ test('a link is put in, opened, copied, dragged and pasted', async ({ browser, b
   await arrows('ArrowLeft', ' today.'.length)
   await arrows('Shift+ArrowLeft', 2)
   await expect.poll(chosen).toEqual([before - 1, 2])
+
+  // A selection made backwards with the mouse, from the end of the line to the link, takes it in and lets it out.
+  const here = (await line(writer, 'today.').boundingBox())!
+  const chip = (await links(writer).boundingBox())!
+  await writer.mouse.move(here.x + here.width - 4, chip.y + chip.height / 2)
+  await writer.mouse.down()
+  await writer.mouse.move(chip.x + chip.width + 1, chip.y + chip.height / 2, { steps: 8 })
+  await writer.mouse.up()
+  await arrows('Shift+ArrowLeft', 1)
+  await expect.poll(chosen).toEqual([before, ' today.'.length + 1])
+  await arrows('Shift+ArrowRight', 1)
+  await expect.poll(chosen).toEqual([before + 1, ' today.'.length])
+
+  // Made backwards with the keys, it lets the link out again.
+  await writer.keyboard.press('End')
+  await arrows('Shift+ArrowLeft', ' today.'.length + 1)
+  await expect.poll(chosen).toEqual([before, ' today.'.length + 1])
+  await arrows('Shift+ArrowRight', 1)
+  await expect.poll(chosen).toEqual([before + 1, ' today.'.length])
+
+  // Chosen backwards, Cmd or Ctrl and Enter opens it.
+  await writer.keyboard.press('End')
+  await arrows('ArrowLeft', ' today.'.length)
+  await arrows('Shift+ArrowLeft', 1)
+  await expect.poll(chosen).toEqual([before, 1])
+  await writer.keyboard.press('ControlOrMeta+Enter')
+  await expect(writer).toHaveURL(new RegExp(`/notes/people/${target}$`))
+  await openNote(writer, source)
+  await endOf(writer, 'today.')
 
   // The arrows choose it as one thing, and Cmd or Ctrl and Enter opens it.
   await writer.keyboard.press('Home')

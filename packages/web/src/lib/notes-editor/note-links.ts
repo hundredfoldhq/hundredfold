@@ -321,12 +321,16 @@ function opensChosen(std: BlockStdScope, event: KeyboardEvent): boolean {
   return true
 }
 
+/** The browser's place for one place in a line of text. Each end of a selection is asked for by itself. */
+function placeAt(editor: InlineEditor, index: number): readonly [Node, number] | undefined {
+  const range = editor.toDomRange({ index, length: 0 })
+  return range ? [range.endContainer, range.endOffset] : undefined
+}
+
 /** Sets the selection from one place in a line of text to another, keeping which end moves. */
 function selectText(editor: InlineEditor, selection: Selection, from: number, to: number): boolean {
-  const range = editor.toDomRange({ index: Math.min(from, to), length: Math.abs(to - from) })
-  if (!range) return false
-  const ends = [[range.startContainer, range.startOffset], [range.endContainer, range.endOffset]] as const
-  const [anchor, focus] = to < from ? [ends[1], ends[0]] : ends
+  const [anchor, focus] = [placeAt(editor, from), placeAt(editor, to)]
+  if (!anchor || !focus) return false
   selection.setBaseAndExtent(anchor[0], anchor[1], focus[0], focus[1])
   return true
 }
