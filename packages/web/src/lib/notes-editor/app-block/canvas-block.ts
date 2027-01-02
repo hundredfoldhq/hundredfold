@@ -76,8 +76,12 @@ export class CanvasAppBlockComponent extends toGfxBlockComponent(AppBlockCompone
     }
   }
 
+  protected override isLocked(): boolean {
+    return this.model.isLocked()
+  }
+
   protected override enter(): boolean {
-    return this.alone && !this.model.isLocked() && super.enter()
+    return this.alone && (this.store.readonly || !this.isLocked()) && super.enter()
   }
 
   /** A press on the app that is selected already. */

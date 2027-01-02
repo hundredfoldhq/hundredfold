@@ -14,6 +14,9 @@ import { drawnSize, resized, type Edge, type Size } from './size'
 const EDGES: readonly Edge[] = ['right', 'bottom', 'corner']
 const PRESSES = ['pointerdown', 'mousedown', 'click', 'dblclick'] as const
 
+/** How far the pointer may slip, in a press that is no drag. */
+const TAP = 5
+
 /** A canvas that is only looked at, as on a phone. */
 const LOOKED_AT = '.human-note[data-canvas-view-only]'
 /** A canvas nothing can be changed on, which has nothing to select (canvas.ts). */
@@ -32,6 +35,7 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> im
   /** The size while an edge of it is held. */
   private readonly dragged$ = signal<Partial<Size> | null>(null)
   private stopShowing: (() => void) | undefined
+  private downAt = { x: 0, y: 0 }
 
   protected override get selectedStyle() { return SelectedStyle.Border }
   protected override set selectedStyle(_) {}
@@ -50,6 +54,8 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> im
   }
 
   protected select(): void {
+    // On a canvas nothing can be changed on, the card it is in is not chosen first, which would let go of what was.
+    if (this.store.readonly) this.std.selection.clear(['surface'])
     this.std.selection.setGroup('note', [this.std.selection.create(BlockSelection, { blockId: this.blockId })])
   }
 
@@ -104,6 +110,11 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> im
     return props
   }
 
+  /** Held in place on the canvas, until somebody unlocks it. */
+  protected isLocked(): boolean {
+    return false
+  }
+
   /** A change to the note, as one step to undo. */
   private edit(change: () => void): void {
     if (this.store.readonly) return
@@ -116,6 +127,7 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> im
       using: (inUse) => this.using(inUse),
       leave: () => this.leave(),
       change: (props) => this.edit(() => this.store.updateBlock(this.model, this.changed(props))),
+      isLocked: () => this.isLocked(),
       canMove: (by) => step(this.store, this.model, by) !== null,
       move: (by) => void this.move(by),
       remove: () => {
@@ -186,10 +198,12 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> im
   /** On a canvas where nothing can be changed a press uses the app at once, and a drag that starts on it is the canvas's. */
   protected pressedOnStill(event: Event): boolean {
     if (!this.store.readonly || this.closest<HTMLElement>('.human-note')?.dataset[STILL] === undefined) return false
+    const { clientX: x, clientY: y } = event as MouseEvent
+    if (event.type === 'pointerdown') this.downAt = { x, y }
     if (onControl(event)) {
       // On a phone its one button fills it, and a finger that starts there may be about to move the canvas.
       if (event.type === 'click' || !this.closest(LOOKED_AT)) event.stopPropagation()
-    } else if (event.type === 'click') this.goIn()
+    } else if (event.type === 'click' && Math.hypot(x - this.downAt.x, y - this.downAt.y) <= TAP) this.goIn()
     return true
   }
 
@@ -213,11 +227,13 @@ export class AppBlockComponent extends CaptionedBlockComponent<AppBlockModel> im
     event.stopPropagation()
     const handle = event.currentTarget as HTMLElement
     handle.setPointerCapture(event.pointerId)
-    const drawn = this.place.getBoundingClientRect()
-    const room = this.getBoundingClientRect().width
+    const drawn = { width: this.place.offsetWidth, height: this.place.offsetHeight }
+    const room = this.offsetWidth
+    // In a card on the canvas it is drawn at the canvas's zoom, and the pointer moves on the screen.
+    const zoom = this.getBoundingClientRect().width / room || 1
     const stored = drawnSize(this.model.props.width, this.model.props.height).width
     const move = (now: PointerEvent) => {
-      const by = { x: now.clientX - event.clientX, y: now.clientY - event.clientY }
+      const by = { x: (now.clientX - event.clientX) / zoom, y: (now.clientY - event.clientY) / zoom }
       this.dragged$.value = by.x || by.y ? resized(edge, drawn, by, room, stored) : null
     }
     const cancel = () => { this.dragged$.value = null }

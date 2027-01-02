@@ -21,6 +21,8 @@ export interface NoteAppActions {
   using(inUse: boolean): void
   /** The person is done in the app's box, by the keyboard or its menu: they are back in the note, with the app's block selected. */
   leave(): void
+  /** Held in place on the canvas: it is neither resized nor removed. */
+  isLocked(): boolean
   change(props: { path?: string; part?: AppPart; width?: number; height?: number }): void
   /** Whether there is anywhere to go, up or down the page. */
   canMove(by: -1 | 1): boolean

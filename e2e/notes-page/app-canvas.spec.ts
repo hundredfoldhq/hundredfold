@@ -2,7 +2,7 @@
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from '../../packages/web/node_modules/lz-string'
 import { intoNotes, open as openApp, sidebar } from '../notes-tabs/notes-app'
-import { appsOnCanvas, box, carry, drawShape, hold, kept, order, putApp, putAppOnCanvas, putCard, serveApps, setProp, takeOut } from './app-notes'
+import { appsOnCanvas, box, carry, drawArrow, drawShape, hold, kept, order, putApp, putAppOnCanvas, putCard, serveApps, setProp, takeOut } from './app-notes'
 import { ID, open, standIn, type Gateway, type Sample } from './notes-page'
 
 /** An app that is the same as its page and its panel. */
@@ -86,6 +86,15 @@ async function type(page: Page, field: Locator, words: string, browserName: stri
   await field.click()
   if (browserName === 'firefox') await field.click()
   await page.keyboard.type(words)
+}
+
+/** The card of the page is written in. */
+async function intoCard(page: Page, note: Locator) {
+  for (let press = 0; press < 2; press += 1) {
+    const words = await box(note.getByText('Order seed potatoes'))
+    await page.mouse.click(words.x + 20, words.y + 5)
+    await page.waitForTimeout(400)
+  }
 }
 
 async function drag(page: Page, from: { x: number; y: number }, by: { x: number; y: number }) {
@@ -223,7 +232,7 @@ test('in use it stands in front of everything, and not before or after', async (
 })
 
 test('its use ends when somebody else moves, resizes or changes it, or covers it, and not for what happens beside it', async ({ browser, browserName }) => {
-  const { context, page, gateway, ids, doc, ...app } = await canvas(browser)
+  const { context, page, gateway, ids, doc, tools, ...app } = await canvas(browser)
   const id = ids[0]!
   const [x, y, width, height] = xywh(gateway, id) as [number, number, number, number]
   // Cards as high as the editor makes one with nothing in it.
@@ -250,10 +259,11 @@ test('its use ends when somebody else moves, resizes or changes it, or covers it
       await notInUse(app.room)
       const now = doc()
       // What was on its way to the app goes nowhere.
-      await page.keyboard.type('vn')
-      await page.keyboard.press('Backspace')
+      await page.keyboard.type('vnsh')
+      for (const key of ['Backspace', 'ArrowLeft', 'Shift+ArrowDown']) await page.keyboard.press(key)
       await page.waitForTimeout(150)
       expect(doc()).toBe(now)
+      await expect(tools.getByRole('button', { name: 'Select' })).toHaveAttribute('aria-pressed', 'true')
       await page.mouse.click(5, 400)
       await page.waitForTimeout(350)
     })
@@ -417,11 +427,7 @@ test('dragged by its handle out of the page on to the canvas and back, it is the
   const handle = note.locator('affine-drag-handle-widget .affine-drag-handle-container')
   const app = appOf(inPage)
   await expect(app.field).toBeVisible()
-  for (let press = 0; press < 2; press += 1) {
-    const words = await box(note.getByText('Order seed potatoes'))
-    await page.mouse.click(words.x + 20, words.y + 5)
-    await page.waitForTimeout(400)
-  }
+  await intoCard(page, note)
   const at = await box(app.block)
   await page.mouse.move(at.x + 60, at.y + 12, { steps: 4 })
   await expect(handle).toBeVisible()
@@ -489,6 +495,87 @@ async function clipboard(page: Page) {
   return { send, copied }
 }
 
+test('dragged out of a frame into the text it is the frame\'s no longer, and takes its arrow with it, as one step to undo', async ({ browser }) => {
+  const { context, page, gateway, ids, note, tools, ...app } = await canvas(browser)
+  const [x, y, width, height] = xywh(gateway, ids[0]!) as [number, number, number, number]
+  const at = await box(app.block)
+  await tools.getByRole('button', { name: 'Frame' }).click()
+  await drag(page, { x: at.x - 30, y: at.y - 40 }, { x: at.width + 60, y: at.height + 70 })
+  const blocks = () => gateway.live.doc.getMap('blocks').toJSON() as Record<string, Record<string, unknown>>
+  const frame = () => Object.values(blocks()).find((one) => one['sys:flavour'] === 'affine:frame')
+  const inFrame = () => Object.keys((frame()?.['prop:childElementIds'] ?? {}) as object)
+  await expect.poll(inFrame).toEqual(ids)
+  const arrow = drawArrow(gateway, ids[0]!, [x + width + 200, y + height / 2])
+  const arrows = () => JSON.stringify(Object.values(blocks()).find((one) => one['sys:flavour'] === 'affine:surface')!['prop:elements']).includes(arrow)
+  await expect.poll(arrows).toBe(true)
+  await page.mouse.click(5, 400)
+  const intoText = async () => {
+    await app.block.locator('[data-note-app-bar]').click({ position: { x: 90, y: 10 } })
+    // Its inner part: the corner that resizes the app lies over the rest.
+    const grip = note.locator('affine-drag-handle-widget .affine-drag-handle-grabber')
+    await expect(grip).toBeVisible()
+    await page.waitForTimeout(700)
+    const held = await box(grip)
+    const words = await box(note.getByText('Mend the cold frame'))
+    await page.mouse.move(held.x + 7, held.y + 12)
+    await page.mouse.down()
+    await carry(page, { x: words.x + 20, y: words.y + words.height - 2 })
+    await page.mouse.up()
+    await expect.poll(() => order(gateway)).toContain('seed-box')
+  }
+  await intoText()
+  expect(inFrame()).toEqual([])
+  expect(arrows()).toBe(false)
+  await tools.getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => appsOnCanvas(gateway)).toEqual(ids)
+  expect(inFrame()).toEqual(ids)
+  expect(arrows()).toBe(true)
+  await tools.getByRole('button', { name: 'Redo' }).click()
+  await expect.poll(() => order(gateway)).toContain('seed-box')
+  // What is done to the frame is done to what is in it.
+  const title = await box(note.locator('affine-frame-title').first())
+  await page.mouse.click(title.x + title.width / 2, title.y + title.height / 2)
+  await expect(handles(page).first()).toBeVisible()
+  await page.keyboard.press('ArrowRight')
+  await page.waitForTimeout(700)
+  expect(xywh(gateway, ids[0]!)).toEqual([0, 0, 0, 0])
+  await page.keyboard.press('Delete')
+  await expect.poll(frame).toBeUndefined()
+  expect(order(gateway)).toContain('seed-box')
+  await context.close()
+})
+
+test('an edge of an app in a card goes as far as the pointer, whatever the zoom', async ({ browser }) => {
+  const { context, page, gateway, note, tools, inPage, appOf } = await canvas(browser, { at: [], onPage: true })
+  setProp(gateway, inPage, 'width', 400)
+  for (let press = 0; press < 2; press += 1) await tools.getByRole('button', { name: 'Zoom out' }).click()
+  await page.waitForTimeout(300)
+  await intoCard(page, note)
+  const { block, room } = appOf(inPage)
+  const was = await box(room)
+  const zoom = was.width / 400
+  expect(zoom).toBeLessThan(0.9)
+  const corner = await box(block.locator('[data-edge="corner"]'))
+  await drag(page, { x: corner.x + corner.width / 2, y: corner.y + corner.height / 2 }, { x: 30, y: 40 })
+  await expect.poll(async () => Math.round((await box(room)).height - was.height)).toBe(40)
+  const now = kept(gateway, inPage)!
+  expect(Math.abs(Number(now['prop:width']) - (400 + 30 / zoom))).toBeLessThan(2)
+  expect(Math.abs(Number(now['prop:height']) - (300 + 40 / zoom))).toBeLessThan(2)
+  await context.close()
+})
+
+test('an app that is locked is neither resized nor removed from its menu', async ({ browser }) => {
+  const { context, page, gateway, ids, block } = await canvas(browser, { props: { lockedBySelf: true } })
+  await block.getByRole('button', { name: 'More for Seed box' }).click()
+  for (const name of ['Small', 'Medium', 'Large', 'Remove from the note']) await expect(page.getByRole('menuitem', { name })).toHaveAttribute('aria-disabled', 'true')
+  await page.keyboard.press('Escape')
+  setProp(gateway, ids[0]!, 'lockedBySelf', false)
+  await block.getByRole('button', { name: 'More for Seed box' }).click()
+  await page.getByRole('menuitem', { name: 'Small' }).click()
+  await expect.poll(() => xywh(gateway, ids[0]!).slice(2)).toEqual([320, 240])
+  await context.close()
+})
+
 test('a copy of it on the canvas is the same app at the same size, one cut comes back, and one that is not plain is left out', async ({ browser }) => {
   const { context, page, gateway, ids, block } = await canvas(browser)
   const { send, copied } = await clipboard(page)
@@ -551,6 +638,16 @@ test('somebody who can only read the note uses the app, and cannot move or chang
     await type(page, one.field, 'ok', browserName)
     await expect(one.field).toHaveValue('ok')
     await page.keyboard.press('Escape')
+    await notInUse(one.room)
+    await page.keyboard.press('Enter')
+    await inUse(one.room)
+    await page.keyboard.press('Escape')
+    await notInUse(one.room)
+    // A drag from its middle moves the canvas, and uses nothing.
+    const at = await box(one.block)
+    await drag(page, { x: at.x + at.width / 2, y: at.y + at.height / 2 }, { x: 60, y: 50 })
+    await expect.poll(async () => Math.round((await box(one.block)).x - at.x)).toBe(60)
+    await page.waitForTimeout(300)
     await notInUse(one.room)
   }
   const at = await box(app.block)

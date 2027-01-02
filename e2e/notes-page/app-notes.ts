@@ -156,6 +156,20 @@ export function drawShape(gateway: Gateway, [x, y, width, height]: readonly [num
   return id
 }
 
+/** Somebody else draws an arrow from a thing on the canvas to a place. */
+export function drawArrow(gateway: Gateway, from: string, to: readonly [number, number]): string {
+  const id = `arrow${Math.random().toString(36).slice(2, 8)}`
+  gateway.live.change((doc) => {
+    const elements = (surfaceOf(doc).get('prop:elements') as Y.Map<unknown>).get('value') as Y.Map<Y.Map<unknown>>
+    const arrow = new Y.Map<unknown>()
+    const values = { id, type: 'connector', mode: 2, source: { id: from, position: [1, 0.5] }, target: { position: to }, index: 'z7', seed: 1, stroke: '#444444', strokeWidth: 2, strokeStyle: 'solid', frontEndpointStyle: 'None', rearEndpointStyle: 'Arrow', roughness: 1.4, rough: false }
+    for (const [key, value] of Object.entries(values)) arrow.set(key, value)
+    elements.set(id, arrow)
+  })
+  gateway.run()
+  return id
+}
+
 /** Somebody else puts a card on the canvas. */
 export function putCard(gateway: Gateway, [x, y, width, height]: readonly [number, number, number, number], index = 'z8'): string {
   const id = `card${Math.random().toString(36).slice(2, 8)}`

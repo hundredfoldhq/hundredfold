@@ -17,6 +17,7 @@ import { GfxControllerIdentifier } from '@blocksuite/affine/std/gfx'
 import { Bound } from '@blocksuite/affine/global/gfx'
 import { effect } from '@preact/signals-core'
 import { CANVAS_INKS, type CanvasColour } from './canvas-inks'
+import { AppKeys } from './app-block/keys'
 import { typingInAField } from './canvas-input'
 import { holdsThePage } from './clip'
 
@@ -202,9 +203,9 @@ const NUDGES: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], 
 
 type Moved = { xywh: string; isLocked(): boolean; descendantElements?: Moved[]; moveTo?(bound: Bound): void }
 
-/** Whether a key is the canvas's to hear: not with a modifier, nor while something is typed in. */
+/** Whether a key is the canvas's to hear: not with a modifier, nor while something is typed in, nor an app's. */
 function canvasHears(std: BlockStdScope, event: KeyboardEvent): boolean {
-  if (event.ctrlKey || event.metaKey || event.altKey || !std.event.active) return false
+  if (event.ctrlKey || event.metaKey || event.altKey || !std.event.active || std.getOptional(AppKeys)?.holds(event)) return false
   return !std.get(GfxControllerIdentifier).selection.editing && !typingInAField(event)
 }
 

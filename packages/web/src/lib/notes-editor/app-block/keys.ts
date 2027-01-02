@@ -54,6 +54,11 @@ export class AppKeys extends LifeCycleWatcher {
     if (this.used$.peek() === app) this.used$.value = null
   }
 
+  /** Whether a key is an app's and not the note's: one is in use, or was until somebody else came between, or it has a button's focus. */
+  holds(event: Event): boolean {
+    return isInside(event.target) || Boolean(this.used$.peek()?.frame)
+  }
+
   override mounted(): void {
     const { event: dispatcher, host } = this.std
     const run = dispatcher.run

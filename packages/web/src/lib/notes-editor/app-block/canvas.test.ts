@@ -35,6 +35,7 @@ const kept = (id: string) => doc.getMap<Y.Map<unknown>>('blocks').get(id)!.toJSO
 /** As much of the editor as is asked here, with a handle that only notes what it is given. */
 function editor() {
   const passed: string[][] = []
+  const chosen: string[][] = []
   const handle = {
     async _dropToModel(what: SliceSnapshot, _parent: string, _index?: number): Promise<unknown> {
       passed.push(what.content.map(({ id }) => id))
@@ -43,10 +44,10 @@ function editor() {
   }
   const std = {
     store,
-    get: () => ({ surface: model(surface), layer: { generateIndex: () => 'a9' }, selection: { set() {} } }),
+    get: () => ({ surface: model(surface), layer: { generateIndex: () => 'a9' }, selection: { set: ({ elements }: { elements: string[] }) => void chosen.push(elements) } }),
     view: { getBlock: () => null, getWidget: () => ({ _dragEventWatcher: handle }), viewUpdated: { subscribe: () => ({ unsubscribe() {} }) } },
   } as unknown as BlockStdScope
-  return { std, handle, passed }
+  return { std, handle, passed, chosen }
 }
 
 const snapshot = (props: Record<string, unknown>, id = 'copied', flavour: string = APP_BLOCK): BlockSnapshot =>
@@ -68,6 +69,12 @@ describe('an app pasted on the canvas', () => {
     expect(paste({})).toBeNull()
     store.readonly = false
     expect(under(surface)).toEqual([])
+  })
+
+  it('is as large as a new one where the copy does not say how large, and is left out where it does not say where', () => {
+    const made = ['[1,2]', '[1,2,null,"x"]'].map((xywh) => paste({ xywh })!)
+    expect(made.map((id) => kept(id)['prop:xywh'])).toEqual(['[1,2,480,360]', '[1,2,480,360]'])
+    expect(['', 'x', '[]', '[,2,3,4]', '[1e999,2,3,4]', null].map((xywh) => paste({ xywh }))).toEqual([null, null, null, null, null, null])
   })
 
   it('is left out of a card that is pasted, which keeps the rest', () => {
@@ -108,6 +115,15 @@ describe('an app dragged by its handle', () => {
     expect([under(card), under(surface), kept(app)['prop:xywh']]).toEqual([[words], [app], '[70,80,400,300]'])
     expect(passed).toEqual([])
     stop()
+  })
+
+  it('stands below the one let go with it, and both are selected', async () => {
+    const { card, app, std, handle, chosen } = setup()
+    const other = store.addBlock(APP_BLOCK as never, { app: 'rain-log', path: '/', part: 'page', width: 300, height: 200 } as never, card)
+    appsByHandle(std)
+    await handle._dropToModel(slice(at(app, '[70,80,1,1]'), { ...at(other, '[70,80,1,1]'), props: { ...at(other, '[70,80,1,1]').props, width: 300, height: 200 } }), surface)
+    expect([app, other].map((id) => kept(id)['prop:xywh'])).toEqual(['[70,80,400,300]', '[70,400,300,200]'])
+    expect(chosen).toEqual([[app, other]])
   })
 
   it('leaves what is dragged with it to the editor, in the order it asked', async () => {

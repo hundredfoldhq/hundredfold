@@ -1,7 +1,7 @@
 /** The ways on to the canvas for an app: dropped from the sidebar, dragged out of a card by its handle, and pasted. And the way back. */
-import { EdgelessClipboardConfig } from '@blocksuite/affine/blocks/surface'
+import { EdgelessClipboardConfig, type SurfaceBlockModel } from '@blocksuite/affine/blocks/surface'
 import type { BlockStdScope } from '@blocksuite/affine/std'
-import { GfxControllerIdentifier } from '@blocksuite/affine/std/gfx'
+import { GfxControllerIdentifier, type GfxController, type GfxModel } from '@blocksuite/affine/std/gfx'
 import type { BlockModel, BlockSnapshot, SliceSnapshot } from '@blocksuite/affine/store'
 import { APP_BLOCK, type AppPlace } from '@hundredfold/gateway-events'
 import { AppBlockComponent } from './block'
@@ -12,6 +12,8 @@ import { placeIn } from './text'
 /** Where in an app the pointer is as it is let go: on its bar, near the left end. */
 const HELD = { x: 24, y: 16 }
 const ON_PAGE = '[0,0,0,0]'
+/** Between two let go together on the canvas. */
+const APART = 20
 
 const boxed = (x: number, y: number, { width, height }: Size) => `[${Math.round(x)},${Math.round(y)},${width},${height}]`
 
@@ -52,15 +54,23 @@ export const appDropOnCanvas: AppDropMaker = (std, host) => {
   }
 }
 
+/** Where a copied app stood and how large. Nothing for what is no place. */
+function placeOn(xywh: unknown): { x: number; y: number; size: Size } | null {
+  const [x, y, width, height] = String(xywh).replace(/^\[|\]$/g, '').split(',').map((part) => (part.trim() ? Number(part) : NaN))
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null
+  const size = drawnSize(width, height)
+  return { x: x!, y: y!, size: { ...size, width: size.width || FIRST.width } }
+}
+
 /** One that is copied from a canvas and pasted on one. One that is not plain is left out. */
 export class AppPaste extends EdgelessClipboardConfig {
   static override readonly key = APP_BLOCK
 
   override createBlock(block: BlockSnapshot): string | null {
     const place = placeIn(block)
-    const [x, y, width, height] = JSON.parse(String(block.props.xywh)) as unknown[]
-    if (!place || typeof x !== 'number' || typeof y !== 'number') return null
-    return addApp(this.std, place, boxed(x, y, drawnSize(width, height))) ?? null
+    const at = placeOn(block.props.xywh)
+    if (!place || !at) return null
+    return addApp(this.std, place, boxed(at.x, at.y, at.size)) ?? null
   }
 }
 
@@ -90,29 +100,51 @@ interface Into {
 }
 
 /** Out of another note: the same app, and nothing else of its block. */
-function addDragged(std: BlockStdScope, block: BlockSnapshot, { parent, before }: Into, xywh: string | null, size: Size): void {
+function addDragged(std: BlockStdScope, block: BlockSnapshot, { parent, before }: Into, xywh: string | null, size: Size): string | undefined {
   const place = placeIn(block)
-  if (!place) return
-  if (xywh) addApp(std, place, xywh)
-  else std.store.addBlock(APP_BLOCK as never, { ...place, ...size } as never, parent, before ? parent.children.indexOf(before) : undefined)
+  if (!place) return undefined
+  if (xywh) return addApp(std, place, xywh)
+  return std.store.addBlock(APP_BLOCK as never, { ...place, ...size } as never, parent, before ? parent.children.indexOf(before) : undefined)
 }
 
-/** Puts a dragged app on the canvas or in a card, as one step to undo with the rest of the drop. */
-function putDragged(std: BlockStdScope, block: BlockSnapshot, into: Into): void {
+/** Off the canvas: it is no longer in a frame or a group there, and arrows joined to it go, as they do when it is removed. */
+function offCanvas({ surface }: GfxController, model: GfxModel): void {
+  surface?.getGroup(model.id)?.removeChild(model)
+  for (const arrow of (surface as SurfaceBlockModel | null)?.getConnectors(model.id) ?? []) surface!.deleteElement(arrow.id)
+}
+
+/** Puts a dragged app on the canvas, `below` where it was let go, or in a card, as one step to undo with the rest of the drop. */
+function putDragged(std: BlockStdScope, block: BlockSnapshot, into: Into, below: number): { id: string | undefined; size: Size } {
   const { store } = std
   const { parent, before } = into
   const size = sizeNow(std, block)
   const [x = 0, y = 0] = JSON.parse(String(block.props.xywh)) as number[]
-  const xywh = parent.flavour === 'affine:surface' ? boxed(x, y, size) : null
+  const xywh = parent.flavour === 'affine:surface' ? boxed(x, y + below, size) : null
   const model = store.getModelById(block.id)
-  if (!model) return addDragged(std, block, into, xywh, size)
-  const { layer, selection } = std.get(GfxControllerIdentifier)
+  if (!model) return { id: addDragged(std, block, into, xywh, size), size }
+  const gfx = std.get(GfxControllerIdentifier)
   store.transact(() => {
-    if (xywh) store.updateBlock(model, { xywh, index: layer.generateIndex() })
-    else if (model.parent?.flavour === 'affine:surface') store.updateBlock(model, { xywh: ON_PAGE, ...size })
+    if (xywh) store.updateBlock(model, { xywh, index: gfx.layer.generateIndex() })
+    else if (model.parent?.flavour === 'affine:surface') {
+      offCanvas(gfx, model as BlockModel & GfxModel)
+      store.updateBlock(model, { xywh: ON_PAGE, ...size })
+    }
     store.moveBlocks([model], parent, before, before !== null)
   })
-  if (xywh) selection.set({ elements: [model.id], editing: false })
+  return { id: model.id, size }
+}
+
+/** Each in its turn, the next on the canvas below the last, where they are then selected. */
+function putEach(std: BlockStdScope, apps: BlockSnapshot[], into: Into): void {
+  const put: string[] = []
+  let below = 0
+  for (const app of apps) {
+    const { id, size } = putDragged(std, app, into, below)
+    if (!id) continue
+    put.push(id)
+    below += size.height + APART
+  }
+  if (put.length && into.parent.flavour === 'affine:surface') std.get(GfxControllerIdentifier).selection.set({ elements: put, editing: false })
 }
 
 /** Takes the apps out of what is dropped, and has `drop` see to the rest. */
@@ -121,7 +153,7 @@ async function putApps(std: BlockStdScope, what: SliceSnapshot, into: Into, drop
   const others = what.content.filter((block) => !apps.includes(block))
   // With words among them they go into a card together, as the editor moves them.
   if (!apps.length || (others.length && into.parent.flavour !== 'affine:surface')) return drop(what)
-  for (const app of apps) putDragged(std, app, into)
+  putEach(std, apps, into)
   if (!others.length) return null
   const put = await drop({ ...what, content: others })
   // In the order they were asked for, as the editor goes by it.
