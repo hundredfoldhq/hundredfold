@@ -428,6 +428,30 @@ describe.each(["stop", "kill"] as const)("a paused chat when the gateway restart
   });
 });
 
+describe("messages a pause held for over a day, once resumed", () => {
+  it("are not dropped as too late by a restart that comes before they have run", async () => {
+    const chat = await idle.connector();
+    const sender = webSession("sender");
+    await post(chat, "queue/pause");
+    await sendFromAgent(sender, chat, "Deploy it.");
+    await sendFromAgent(sender, chat, "Then tag it.");
+    overADayOld();
+    await restartGateway("kill");
+
+    hang = true;
+    await post(chat, "queue/resume");
+    await vi.waitFor(() => expect(running).toHaveLength(1));
+    await restartGateway("kill");
+    await answered(chat);
+    await settle();
+    expect(noticesTo(sender)).toEqual([]);
+    expect(registry.getMessages(chat.id).filter((message) => message.role === "assistant")).toHaveLength(3);
+    // The first was cut off and run again; the second ran once.
+    expect(turnsFor("Deploy it.")).toHaveLength(2);
+    expect(turnsFor("Then tag it.")).toHaveLength(1);
+  });
+});
+
 describe("a turn the gateway is killed in, in a paused chat", () => {
   it("waits for the resume too, and then runs ahead of what queued behind it", async () => {
     const session = webSession("chat");
@@ -474,6 +498,8 @@ async function sendFromAgent(sender: Session, target: Session, text: string): Pr
   expect(res.status).toBe(200);
 }
 
+/** The turns run for another session's `text`: its prompt carries a reply footer, and the notice of a drop quotes it. */
+const turnsFor = (text: string) => prompts.filter((prompt) => prompt.includes(text) && !prompt.includes("dropped unrun"));
 /** The full text of each notice the session was given. */
 const noticesTo = (session: Session) => (db.initDb().prepare("SELECT payload FROM callback_deliveries WHERE target_session_id = ? AND message_id IS NOT NULL")
   .pluck().all(session.id) as string[]).map((payload) => (JSON.parse(payload) as { message: string }).message);
@@ -521,7 +547,7 @@ describe.each(Object.entries(dropped))("a queued message dropped by %s", (_by, {
     expect(notice).toContain("Deploy it.");
     expect(notice).toContain("Then tag it.");
     expect(notice).not.toContain("And the tests?");
-    expect(promptsEnding("Deploy it.")).toEqual([]);
+    expect(turnsFor("Deploy it.")).toEqual([]);
   });
 });
 

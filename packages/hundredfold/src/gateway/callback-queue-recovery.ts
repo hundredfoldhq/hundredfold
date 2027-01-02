@@ -14,6 +14,7 @@ import { dispatchWebSessionRun } from "./web-session-dispatch.js";
 import { isConfinedTurn } from "../calendar/runs/confine.js";
 import { isStoppedByUser } from "../sessions/stopped-marker.js";
 import { closeQueueRows, withdrawPendingQueueItemsForStop } from "../sessions/queue-stop.js";
+import { laneResumedAt } from "../sessions/queue-pause-store.js";
 import { droppedSendsOf, type DropCause } from "./stopped-sends.js";
 import { staleChildWatchWakeReason } from "../heartbeats/child-watch.js";
 import { withdrawDetachedOnlyQueueItems } from "../sessions/detachments.js";
@@ -118,15 +119,22 @@ const TOO_LATE_LOG: Record<TooLate, string> = {
 };
 
 /** Why a row of a scheduled job's or a connector's chat is too late to run, else null. Its answer may be posted to a
- *  channel, so what a reset discarded, or what has waited more than a day, stays unrun. A paused lane runs nothing until
- *  somebody resumes it, so age alone drops nothing from it. So does the brief of a turn the gateway drives for itself,
- *  which is the row nobody wrote a message for: the restart closed that run, and the next one starts afresh. An accepted
- *  callback and a sign-in restart are the gateway's own record, and run however long they waited. */
-function tooLateToRun(item: QueueItem, session: Session, paused: boolean, ownRecord: boolean): TooLate | null {
+ *  channel, so what a reset discarded, or what has waited more than a day, stays unrun. So does the brief of a turn the
+ *  gateway drives for itself, which is the row nobody wrote a message for: the restart closed that run, and the next
+ *  one starts afresh. An accepted callback and a sign-in restart are the gateway's own record, and run however long they
+ *  waited. `waitingSince` is when the row could first have run, null while its lane is paused: age alone drops nothing
+ *  from a paused lane. */
+function tooLateToRun(item: QueueItem, session: Session, waitingSince: number | null, ownRecord: boolean): TooLate | null {
   if (isWebOrApp(session) || ownRecord) return null;
   if (isConfinedTurn(session) && !item.messageId) return "run-closed";
   if (discardedByReset(item, session)) return session.sessionKey?.startsWith("archived:") ? "new-chat" : "reset";
-  return !paused && Date.now() - Date.parse(item.createdAt) > LATE_REPLAY_LIMIT_MS ? "late" : null;
+  return waitingSince !== null && Date.now() - waitingSince > LATE_REPLAY_LIMIT_MS ? "late" : null;
+}
+
+/** A row that a pause held has only been able to run since the resume. */
+function waitingSinceOf(item: QueueItem, context: ApiContext): number | null {
+  if (context.sessionManager.getQueue().isPaused(item.sessionKey)) return null;
+  return Math.max(Date.parse(item.createdAt), laneResumedAt(item.sessionKey));
 }
 
 /** The rows one replay pass dropped as too late, gathered so that each sender is told once for all of them. */
@@ -153,7 +161,7 @@ export class LateDrops {
 
 /** Drop a row that went stale while the gateway was down. True when it was one. */
 function dropStaleRow(item: QueueItem, session: Session, context: ApiContext, drops: LateDrops, ownRecord: boolean): boolean {
-  const late = tooLateToRun(item, session, context.sessionManager.getQueue().isPaused(item.sessionKey), ownRecord);
+  const late = tooLateToRun(item, session, waitingSinceOf(item, context), ownRecord);
   const stale = late ? TOO_LATE_LOG[late] : staleQueuedWake(item.id, session, context);
   if (!stale) return false;
   if (cancelQueueItem(item.id) && late && late !== "run-closed") drops.add(item, late);

@@ -1,7 +1,7 @@
 import { getQueueItem, markQueueItemRunning, markQueueItemCompleted } from "./registry.js";
 import { logger } from "../shared/logger.js";
 import { WaitingRows, type WaitingRow } from "./queue-waiting-rows.js";
-import { clearStoredLanePause, storeLanePause } from "./queue-pause-store.js";
+import { forgetLanePause, storeLanePause, storeLaneResume } from "./queue-pause-store.js";
 
 export class SessionQueue {
   private queues = new Map<string, Promise<void>>();
@@ -76,8 +76,11 @@ export class SessionQueue {
     this.pending.delete(sessionKey);
     this.rowlessWaiting.delete(sessionKey);
     this.callbackDrainHeld.delete(sessionKey);
-    if (chatDeleted) this.resumeQueue(sessionKey);
-    else this.wakePauseWaiters(sessionKey);
+    if (chatDeleted) {
+      forgetLanePause(sessionKey);
+      this.paused.delete(sessionKey);
+    }
+    this.wakePauseWaiters(sessionKey);
   }
 
   /**
@@ -94,8 +97,8 @@ export class SessionQueue {
   }
 
   resumeQueue(sessionKey: string): void {
-    clearStoredLanePause(sessionKey);
-    this.paused.delete(sessionKey);
+    // Only the end of a real pause is noted: it is where the held rows' age counts from.
+    if (this.paused.delete(sessionKey)) storeLaneResume(sessionKey);
     this.wakePauseWaiters(sessionKey);
   }
 

@@ -1,18 +1,40 @@
-// Which queue lanes are paused, as `meta` rows, so that a pause outlasts the gateway process.
-// `SessionQueue` holds the same set in memory and is the only writer; the session manager hands it what is stored.
+// Which queue lanes are paused, and when each was last resumed, as `meta` rows, so that both outlast the gateway
+// process. `SessionQueue` holds the paused set in memory and is the only writer; the session manager hands it what is stored.
 import { initDb } from "../shared/db.js";
 
-const KEY_PREFIX = "queue-paused:";
+const PAUSED = "queue-paused:";
+const RESUMED = "queue-resumed:";
 
-export function storeLanePause(sessionKey: string): void {
-  initDb().prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(`${KEY_PREFIX}${sessionKey}`, new Date().toISOString());
+function put(key: string): void {
+  initDb().prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(key, new Date().toISOString());
 }
 
-export function clearStoredLanePause(sessionKey: string): void {
-  initDb().prepare("DELETE FROM meta WHERE key = ?").run(`${KEY_PREFIX}${sessionKey}`);
+function drop(key: string): void {
+  initDb().prepare("DELETE FROM meta WHERE key = ?").run(key);
+}
+
+export function storeLanePause(sessionKey: string): void {
+  put(`${PAUSED}${sessionKey}`);
+}
+
+export function storeLaneResume(sessionKey: string): void {
+  drop(`${PAUSED}${sessionKey}`);
+  put(`${RESUMED}${sessionKey}`);
+}
+
+/** Forget both, for a lane whose chat is gone. */
+export function forgetLanePause(sessionKey: string): void {
+  drop(`${PAUSED}${sessionKey}`);
+  drop(`${RESUMED}${sessionKey}`);
+}
+
+/** When the lane's last pause ended, in epoch milliseconds; 0 if none has. */
+export function laneResumedAt(sessionKey: string): number {
+  const at = initDb().prepare("SELECT value FROM meta WHERE key = ?").pluck().get(`${RESUMED}${sessionKey}`) as string | undefined;
+  return at ? Date.parse(at) : 0;
 }
 
 export function storedPausedLanes(): string[] {
-  const keys = initDb().prepare("SELECT key FROM meta WHERE substr(key, 1, ?) = ?").pluck().all(KEY_PREFIX.length, KEY_PREFIX) as string[];
-  return keys.map((key) => key.slice(KEY_PREFIX.length));
+  const keys = initDb().prepare("SELECT key FROM meta WHERE substr(key, 1, ?) = ?").pluck().all(PAUSED.length, PAUSED) as string[];
+  return keys.map((key) => key.slice(PAUSED.length));
 }

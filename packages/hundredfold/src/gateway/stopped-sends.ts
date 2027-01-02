@@ -98,7 +98,7 @@ function outcomeOf(targetSessionId: string, { successorId, cause }: Drop): Outco
   if (cause === "new-chat") {
     return {
       when: "when its chat was started over with /new",
-      next: `If still needed, send to the chat's new session, not to ${targetSessionId}.`,
+      next: `Do not send to ${targetSessionId} again: that conversation has ended. The chat gets a new session with its next message; send there if still needed.`,
       short: "by /new",
     };
   }
